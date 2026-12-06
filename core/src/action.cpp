@@ -103,6 +103,10 @@ const char* to_string(Reason reason) noexcept {
             return "no-agreement";
         case Reason::kInvalidRequest:
             return "invalid-request";
+        case Reason::kBadToken:
+            return "bad-token";
+        case Reason::kLogFailure:
+            return "log-failure";
     }
     return "unknown";
 }

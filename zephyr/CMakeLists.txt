@@ -17,11 +17,19 @@ if(CONFIG_AIROXR)
     zephyr_library_named(airoxr_core)
     zephyr_library_sources(
         "${AIROXR_ROOT}/core/src/action.cpp"
+        "${AIROXR_ROOT}/core/src/action_log.cpp"
+        "${AIROXR_ROOT}/core/src/broker.cpp"
         "${AIROXR_ROOT}/core/src/cdr.cpp"
-        "${AIROXR_ROOT}/core/src/variant.cpp")
+        "${AIROXR_ROOT}/core/src/crypto.cpp"
+        "${AIROXR_ROOT}/core/src/token.cpp"
+        "${AIROXR_ROOT}/core/src/variant.cpp"
+        # Monocypher (BSD-2-Clause), vendored unchanged: Ed25519 for signed tokens.
+        "${AIROXR_ROOT}/third_party/monocypher/monocypher.c"
+        "${AIROXR_ROOT}/third_party/monocypher/monocypher-ed25519.c")
     # include/ holds a config.h shim: Zephyr already defines the CONFIG_* macros.
     zephyr_include_directories(
         "${AIROXR_ROOT}/core/include"
+        "${AIROXR_ROOT}/third_party/monocypher"
         "${CMAKE_CURRENT_LIST_DIR}/include"
         "${CMAKE_BINARY_DIR}/airoxr/msgs")
     add_dependencies(airoxr_core airoxr_core_msgs)

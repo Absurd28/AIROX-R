@@ -31,6 +31,8 @@ enum class Reason : std::uint8_t {
     kNoPhysicalArm,    ///< Hazardous action without the physical arm switch.
     kNoAgreement,      ///< Assistant's repeated samples did not agree.
     kInvalidRequest,   ///< Unknown action class (corrupted or out-of-range value).
+    kBadToken,         ///< A token was supplied but failed verification (Broker only).
+    kLogFailure,       ///< The decision could not be logged, so nothing runs (Broker only).
 };
 
 /// Facts the broker needs. Each field is established by code before the call

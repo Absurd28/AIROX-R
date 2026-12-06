@@ -21,7 +21,8 @@ function(airoxr_test_target name)
     endif()
 endfunction()
 
-foreach(name IN ITEMS test_result test_action test_variant test_cdr test_msgs)
+foreach(name IN ITEMS test_result test_action test_variant test_cdr test_msgs
+                     test_crypto test_token test_action_log test_broker)
     airoxr_test_target(${name})
     add_test(NAME ${name} COMMAND ${name})
 endforeach()
@@ -37,6 +38,13 @@ airoxr_test_target(msg_golden)
 add_test(NAME cdr_matches_rosbags
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_cdr_against_rosbags.py"
             --golden "$<TARGET_FILE:msg_golden>")
+
+# Crypto against hashlib and PyNaCl; tokens made by scripts/airoxr-token.py.
+airoxr_test_target(crypto_tool)
+add_test(NAME crypto_matches_python
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_crypto.py"
+            --tool "$<TARGET_FILE:crypto_tool>"
+            --token-script "${PROJECT_SOURCE_DIR}/scripts/airoxr-token.py")
 
 # Generator unit tests.
 add_test(NAME msggen_unit

@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 BUILD="${1:-build/edge-host}"
 
-mapfile -t files < <(git ls-files -co --exclude-standard '*.cpp' '*.hpp' '*.h')
+mapfile -t files < <(git ls-files -co --exclude-standard '*.cpp' '*.hpp' '*.h' ':!third_party/')
 echo "lint: clang-format on ${#files[@]} files"
 clang-format --dry-run --Werror "${files[@]}"
 

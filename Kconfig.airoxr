@@ -63,6 +63,15 @@ config AIROXR_REQUIRE_PHYSICAL_ARM
 	  a screen to confirm (Nano, Space, Air); Edge and Server rely on a
 	  person's confirmation instead (docs/design.md, section 5.1).
 
+config AIROXR_TOKEN_MAX_LIFETIME_S
+	int "Longest a signed confirmation token may live (seconds)"
+	range 1 86400
+	default 300
+	help
+	  Tokens whose expiry is further ahead than this are refused. This
+	  bounds how long the broker must remember a used nonce, so a small
+	  replay cache is enough.
+
 endmenu
 
 menu "Messages"

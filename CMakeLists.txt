@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(airoxr VERSION 0.0.1 DESCRIPTION "AIROX-R robotics OS family" LANGUAGES CXX)
+project(airoxr VERSION 0.0.1 DESCRIPTION "AIROX-R robotics OS family" LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------------
 # Variant selection: a defconfig goes through Kconfig into config.h and
@@ -47,9 +47,21 @@ airoxr_generate_messages(
     PYTHON "${Python3_EXECUTABLE}"
     MSG_FILES ${AIROXR_CORE_MSGS})
 
+# Monocypher (third_party/monocypher, BSD-2-Clause): Ed25519 for signed tokens.
+# Vendored unchanged, so it builds without Core's warning flags.
+add_library(airoxr_monocypher STATIC
+    third_party/monocypher/monocypher.c
+    third_party/monocypher/monocypher-ed25519.c)
+target_include_directories(airoxr_monocypher PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/monocypher")
+set_target_properties(airoxr_monocypher PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
+
 add_library(airoxr_core
     core/src/action.cpp
+    core/src/action_log.cpp
+    core/src/broker.cpp
     core/src/cdr.cpp
+    core/src/crypto.cpp
+    core/src/token.cpp
     core/src/variant.cpp)
 add_library(airoxr::core ALIAS airoxr_core)
 add_dependencies(airoxr_core airoxr_core_msgs)
@@ -57,6 +69,7 @@ target_include_directories(airoxr_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
     "${AIROXR_GEN_DIR}/include"
     "${AIROXR_GEN_DIR}/msgs")
+target_link_libraries(airoxr_core PUBLIC airoxr_monocypher)
 target_compile_features(airoxr_core PUBLIC cxx_std_17)
 set_target_properties(airoxr_core PROPERTIES CXX_EXTENSIONS OFF)
 

@@ -1,7 +1,7 @@
 # One entry in the action log: what was asked, what the permission broker
 # decided, and why. Entries are hash-chained, so editing or deleting one
-# breaks every later hash. Written in ROS 2 .msg syntax; the code generator
-# (Phase 0) will produce C++ types and CDR encoding from it.
+# breaks every later hash. hash = SHA-256 of this entry's CDR encoding (header
+# included) with hash set to zeros; prev_hash is part of what is hashed.
 
 # Action classes (match airoxr::ActionClass)
 uint8 CLASS_READ=0
@@ -21,12 +21,12 @@ uint8 ORIGIN_ASSISTANT=2   # the AI assistant (AIRA-R)
 
 uint64 sequence             # increases by one per entry on this node
 builtin_interfaces/Time stamp
-string node                 # node that ran the broker
-string action               # action type name, e.g. "MotorEnable"
-string target               # what it acts on, e.g. "axis/0"
+string<=32 node             # node that ran the broker
+string<=64 action           # action type name, e.g. "MotorEnable"
+string<=64 target           # what it acts on, e.g. "axis/0"
 uint8 action_class
 uint8 origin
 uint8 decision
-string reason               # airoxr::to_string(Reason), e.g. "needs-token"
+string<=48 reason           # airoxr::to_string(Reason), e.g. "needs-token"
 uint8[32] prev_hash         # SHA-256 of the previous entry
-uint8[32] hash              # SHA-256 of this entry with prev_hash
+uint8[32] hash              # SHA-256 of this entry (see above)

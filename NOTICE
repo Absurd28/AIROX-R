@@ -2,3 +2,9 @@ AIROX-R
 Copyright 2026 Aryan Mitra
 
 This product includes software developed by the AIROX-R contributors.
+
+Third-party software included in this repository:
+
+- Monocypher 4.0.3 (third_party/monocypher), Copyright (c) 2017-2023 Loup
+  Vaillant, Michael Savage and Fabio Scotoni, used under the BSD 2-Clause
+  licence; see third_party/monocypher/LICENCE.md.
