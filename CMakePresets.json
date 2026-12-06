@@ -1,0 +1,60 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "host-base",
+      "hidden": true,
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "AIROXR_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "nano-host",
+      "displayName": "Nano options, built and tested on the host",
+      "inherits": "host-base",
+      "cacheVariables": { "AIROXR_DEFCONFIG": "${sourceDir}/configs/nano_defconfig" }
+    },
+    {
+      "name": "edge-host",
+      "displayName": "Edge options, built and tested on the host",
+      "inherits": "host-base",
+      "cacheVariables": { "AIROXR_DEFCONFIG": "${sourceDir}/configs/edge_defconfig" }
+    },
+    {
+      "name": "server-host",
+      "displayName": "Server options, built and tested on the host",
+      "inherits": "host-base",
+      "cacheVariables": { "AIROXR_DEFCONFIG": "${sourceDir}/configs/server_defconfig" }
+    },
+    {
+      "name": "space-host",
+      "displayName": "Space options, built and tested on the host",
+      "inherits": "host-base",
+      "cacheVariables": { "AIROXR_DEFCONFIG": "${sourceDir}/configs/space_defconfig" }
+    },
+    {
+      "name": "air-host",
+      "displayName": "Air options, built and tested on the host",
+      "inherits": "host-base",
+      "cacheVariables": { "AIROXR_DEFCONFIG": "${sourceDir}/configs/air_defconfig" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "nano-host", "configurePreset": "nano-host" },
+    { "name": "edge-host", "configurePreset": "edge-host" },
+    { "name": "server-host", "configurePreset": "server-host" },
+    { "name": "space-host", "configurePreset": "space-host" },
+    { "name": "air-host", "configurePreset": "air-host" }
+  ],
+  "testPresets": [
+    { "name": "nano-host", "configurePreset": "nano-host", "output": { "outputOnFailure": true } },
+    { "name": "edge-host", "configurePreset": "edge-host", "output": { "outputOnFailure": true } },
+    { "name": "server-host", "configurePreset": "server-host", "output": { "outputOnFailure": true } },
+    { "name": "space-host", "configurePreset": "space-host", "output": { "outputOnFailure": true } },
+    { "name": "air-host", "configurePreset": "air-host", "output": { "outputOnFailure": true } }
+  ]
+}

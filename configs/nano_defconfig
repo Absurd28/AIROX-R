@@ -1,0 +1,2 @@
+# AIROX-R Nano defaults. Change options with the menuconfig target.
+CONFIG_AIROXR_VARIANT_NANO=y

@@ -1,0 +1,2 @@
+# AIROX-R Edge defaults. Change options with the menuconfig target.
+CONFIG_AIROXR_VARIANT_EDGE=y

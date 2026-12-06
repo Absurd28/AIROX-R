@@ -1,0 +1,2 @@
+# AIROX-R Server defaults. Change options with the menuconfig target.
+CONFIG_AIROXR_VARIANT_SERVER=y

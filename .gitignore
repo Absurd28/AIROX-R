@@ -1,0 +1,17 @@
+# Build output
+build/
+out/
+
+# Python tooling
+.venv/
+__pycache__/
+*.pyc
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Private notes (kept on the developer's machine, not published)
+CLAUDE.md
+PROGRESS.md

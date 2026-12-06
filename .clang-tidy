@@ -1,0 +1,20 @@
+---
+# A starting set. MISRA C++:2023 conformance needs a dedicated checker later;
+# these checks catch the most common problems it also forbids.
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  cppcoreguidelines-*,
+  misc-*,
+  modernize-*,
+  performance-*,
+  readability-*,
+  -modernize-use-trailing-return-type,
+  -readability-identifier-length,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -readability-magic-numbers,
+  -misc-include-cleaner
+WarningsAsErrors: ''
+HeaderFilterRegex: 'core/include/airoxr/.*'
+...
