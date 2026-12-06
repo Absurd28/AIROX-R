@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+// Sample message values shared by test_msgs and msg_golden. The same values are
+// written out in tests/check_cdr_against_rosbags.py; keep the two in step.
+// All floating-point values are exact in binary, so comparisons are exact.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "airoxr/msg_containers.hpp"
+#include "airoxr_msgs/msg/action_record.hpp"
+#include "airoxr_test_msgs/msg/all_types.hpp"
+
+namespace airoxr::test {
+
+inline airoxr_test_msgs::msg::Inner make_inner(std::uint8_t id, double value, const char* label) {
+    airoxr_test_msgs::msg::Inner in;
+    in.id = id;
+    in.value = value;
+    (void)msg_set(in.label, label);
+    return in;
+}
+
+/// Fill m with the sample. Returns false if a value did not fit (a test bug).
+inline bool fill_sample(airoxr_test_msgs::msg::AllTypes& m) {
+    bool ok = true;
+    m.flag = true;
+    m.b = 0xAB;
+    m.c = 0x41;
+    m.i8 = -5;
+    m.u8 = 200;
+    m.i16 = -1234;
+    m.u16 = 54321;
+    m.i32 = -123456789;
+    m.u32 = 3000000000U;
+    m.i64 = -1234567890123LL;
+    m.u64 = 12345678901234567890ULL;
+    m.f32 = 1.5F;
+    m.f64 = -2.25;
+    ok = msg_set(m.text, "hello, robot") && ok;
+    ok = msg_set(m.short_text, "eight ch") && ok;
+    m.fixed_bytes = {1, 2, 3};
+    m.fixed_doubles = {0.5, -0.125};
+    ok = msg_set(m.fixed_strings[0], "") && ok;
+    ok = msg_set(m.fixed_strings[1], "two") && ok;
+    for (std::int32_t v : {-1, 0, 1, 2147483647}) {
+        ok = msg_push(m.numbers, v) && ok;
+    }
+    for (std::int16_t v : {static_cast<std::int16_t>(7), static_cast<std::int16_t>(-7)}) {
+        ok = msg_push(m.bounded_numbers, v) && ok;
+    }
+    for (bool v : {true, false, true}) {
+        ok = msg_push(m.flags, v) && ok;
+    }
+    for (const char* w : {"alpha", "", "gamma"}) {
+        ok = msg_resize(m.words, m.words.size() + 1) && msg_set(m.words[m.words.size() - 1], w) &&
+             ok;
+    }
+    for (const char* w : {"ab", "cde"}) {
+        ok = msg_resize(m.short_words, m.short_words.size() + 1) &&
+             msg_set(m.short_words[m.short_words.size() - 1], w) && ok;
+    }
+    m.inner = make_inner(9, 6.5, "in");
+    ok = msg_push(m.inners, make_inner(1, 1.0, "a")) && ok;
+    ok = msg_push(m.inners, make_inner(2, 2.0, "")) && ok;
+    m.inner_pair[0] = make_inner(3, 3.0, "x");
+    m.inner_pair[1] = make_inner(4, -4.0, "yz");
+    m.stamp.sec = -5;
+    m.stamp.nanosec = 999999999U;
+    m.last = 0x7F;
+    return ok;
+}
+
+inline bool fill_sample(airoxr_msgs::msg::ActionRecord& m) {
+    using airoxr_msgs::msg::ActionRecord;
+    bool ok = true;
+    m.sequence = 42;
+    m.stamp.sec = 1765000000;
+    m.stamp.nanosec = 123456789U;
+    ok = msg_set(m.node, "wheel_controller") && ok;
+    ok = msg_set(m.action, "MotorEnable") && ok;
+    ok = msg_set(m.target, "axis/0") && ok;
+    m.action_class = ActionRecord::CLASS_ACTUATE;
+    m.origin = ActionRecord::ORIGIN_ASSISTANT;
+    m.decision = ActionRecord::DECISION_DENY;
+    ok = msg_set(m.reason, "not-armed") && ok;
+    for (std::size_t i = 0; i < m.prev_hash.size(); ++i) {
+        m.prev_hash[i] = static_cast<std::uint8_t>(i);
+        m.hash[i] = static_cast<std::uint8_t>(255U - i);
+    }
+    return ok;
+}
+
+}  // namespace airoxr::test

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "airoxr/result.hpp"
-
 #include "check.hpp"
 
 namespace {
@@ -27,7 +26,7 @@ airoxr::Status<ParseError> require_digit(const char* text) {
 
 }  // namespace
 
-int main() {
+AIROXR_TEST_MAIN(result) {
     const auto seven = parse_digit("7");
     CHECK(seven.has_value());
     CHECK(static_cast<bool>(seven));

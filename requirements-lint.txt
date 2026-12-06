@@ -1,0 +1,4 @@
+# Lint tools as Python wheels, so nothing is installed system-wide:
+#   pip install -r requirements-lint.txt && scripts/lint.sh
+clang-format==23.1.5
+clang-tidy==23.1.6

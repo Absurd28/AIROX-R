@@ -27,5 +27,43 @@ jobs:
         run: cmake --preset ${{ matrix.variant }}-host -DPython3_EXECUTABLE="$(command -v python)"
       - name: Build
         run: cmake --build --preset ${{ matrix.variant }}-host
-      - name: Test
+      - name: Test (unit tests, msggen tests, CDR cross-check against rosbags)
         run: ctest --preset ${{ matrix.variant }}-host
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install tools
+        run: python -m pip install -r requirements-dev.txt -r requirements-lint.txt
+      - name: Configure and build (compile_commands.json, generated headers)
+        run: |
+          cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build --preset edge-host
+      - name: clang-format and clang-tidy
+        run: scripts/lint.sh build/edge-host
+
+  zephyr:
+    name: zephyr (native_sim, qemu_cortex_m3)
+    runs-on: ubuntu-latest
+    env:
+      AIROXR_ZEPHYR_REV: v4.5.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Cache Zephyr workspace and SDK
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/airoxr-zephyr
+            ~/zephyr-sdk-*
+          key: zephyr-${{ env.AIROXR_ZEPHYR_REV }}-${{ hashFiles('scripts/zephyr-setup.sh') }}
+      - name: Set up Zephyr
+        run: scripts/zephyr-setup.sh --sdk
+      - name: Run Core tests with twister
+        run: scripts/zephyr-test.sh

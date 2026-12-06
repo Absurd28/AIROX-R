@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "airoxr/action.hpp"
-
 #include "airoxr/config.h"
 #include "check.hpp"
 
 using airoxr::ActionClass;
 using airoxr::ActionContext;
 using airoxr::Decision;
-using airoxr::Reason;
 using airoxr::evaluate;
+using airoxr::Reason;
 
 namespace {
 
-bool is(const airoxr::Verdict& v, Decision d, Reason r) { return v.decision == d && v.reason == r; }
+bool is(const airoxr::Verdict& v, Decision d, Reason r) {
+    return v.decision == d && v.reason == r;
+}
 
 ActionContext everything_granted() {
     ActionContext c;
@@ -81,8 +82,8 @@ void hazardous_needs_everything() {
 
 void unknown_class_is_refused() {
     const auto bogus = static_cast<ActionClass>(200);
-    CHECK(is(evaluate(bogus, everything_granted(), false), Decision::kDeny,
-             Reason::kInvalidRequest));
+    CHECK(
+        is(evaluate(bogus, everything_granted(), false), Decision::kDeny, Reason::kInvalidRequest));
     CHECK_STREQ(airoxr::to_string(bogus), "unknown");
 }
 
@@ -105,7 +106,7 @@ void names() {
 
 }  // namespace
 
-int main() {
+AIROXR_TEST_MAIN(action) {
     reads_are_always_allowed();
     actuation_needs_arm_and_envelope();
     configuration_needs_a_token();

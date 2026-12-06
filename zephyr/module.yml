@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# AIROX-R Core as a Zephyr module. Add this repository to a west manifest, or
+# pass it in EXTRA_ZEPHYR_MODULES, then set CONFIG_AIROXR=y.
+name: airoxr
+build:
+  cmake: zephyr
+  kconfig: zephyr/Kconfig

@@ -38,13 +38,25 @@ add_custom_target(menuconfig
 # Core. It always builds the way it must on a microcontroller: C++17, no
 # exceptions, no RTTI. Code that compiles here therefore fits Nano too.
 # ---------------------------------------------------------------------------
+include(cmake/AiroxrMessages.cmake)
+file(GLOB AIROXR_CORE_MSGS CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/msgs/*/msg/*.msg")
+airoxr_generate_messages(
+    TARGET airoxr_core_msgs
+    OUT_DIR "${AIROXR_GEN_DIR}/msgs"
+    PYTHON "${Python3_EXECUTABLE}"
+    MSG_FILES ${AIROXR_CORE_MSGS})
+
 add_library(airoxr_core
     core/src/action.cpp
+    core/src/cdr.cpp
     core/src/variant.cpp)
 add_library(airoxr::core ALIAS airoxr_core)
+add_dependencies(airoxr_core airoxr_core_msgs)
 target_include_directories(airoxr_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
-    "${AIROXR_GEN_DIR}/include")
+    "${AIROXR_GEN_DIR}/include"
+    "${AIROXR_GEN_DIR}/msgs")
 target_compile_features(airoxr_core PUBLIC cxx_std_17)
 set_target_properties(airoxr_core PROPERTIES CXX_EXTENSIONS OFF)
 

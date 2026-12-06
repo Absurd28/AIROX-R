@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# AIROX-R Core in a Zephyr build. The options themselves are shared with host
+# builds in ../Kconfig.airoxr; here the variant defaults to Nano.
+
+menuconfig AIROXR
+	bool "AIROX-R Core"
+	depends on CPP
+	help
+	  Build AIROX-R Core (permission broker, CDR messages, ...) into this
+	  application. Needs C++17 (CONFIG_STD_CPP17) and a full C++ library
+	  (CONFIG_REQUIRES_FULL_LIBCPP).
+
+if AIROXR
+
+config AIROXR_ON_ZEPHYR
+	def_bool y
+
+rsource "../Kconfig.airoxr"
+
+endif # AIROXR

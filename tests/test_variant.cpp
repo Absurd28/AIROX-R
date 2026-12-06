@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "airoxr/variant.hpp"
-
 #include <cstring>
 
 #include "airoxr/config.h"
+#include "airoxr/variant.hpp"
 #include "check.hpp"
 
 // AIROXR_EXPECTED_VARIANT is set by tests/CMakeLists.txt from the defconfig in use,
 // so this checks that the Kconfig choice reached the compiled code.
-int main() {
+AIROXR_TEST_MAIN(variant) {
     CHECK_STREQ(airoxr::variant_name(), AIROXR_EXPECTED_VARIANT);
 
     const char* name = airoxr::variant_name();

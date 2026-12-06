@@ -31,10 +31,12 @@ class [[nodiscard]] Result {
     static_assert(!std::is_reference_v<T> && !std::is_reference_v<E>,
                   "Result holds values, not references");
 
-public:
+  public:
     // Implicit on purpose: `return value;` and `return make_error(e);` both work.
-    constexpr Result(T value) : storage_(std::in_place_index<0>, std::move(value)) {}  // NOLINT
-    constexpr Result(Err<E> err) : storage_(std::in_place_index<1>, std::move(err.error)) {}  // NOLINT
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor,google-explicit-constructor)
+    constexpr Result(T value) : storage_(std::in_place_index<0>, std::move(value)) {}
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor,google-explicit-constructor)
+    constexpr Result(Err<E> err) : storage_(std::in_place_index<1>, std::move(err.error)) {}
 
     [[nodiscard]] constexpr bool has_value() const noexcept { return storage_.index() == 0; }
     constexpr explicit operator bool() const noexcept { return has_value(); }
@@ -54,7 +56,7 @@ public:
         return (v != nullptr) ? *v : fallback;
     }
 
-private:
+  private:
     std::variant<T, E> storage_;
 };
 

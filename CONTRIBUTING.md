@@ -17,9 +17,10 @@ requests, and reports of anything unclear.
 - **Core is C++17 with no exceptions, no RTTI and no heap allocation after
   start-up.** Functions that can fail return `airoxr::Result<T, E>`. The host
   build uses the same flags, so CI catches violations.
-- Follow MISRA C++:2023 where it applies to Core. `.clang-tidy` enables the
-  checks we can run automatically today.
-- Format with `clang-format` using the repository's `.clang-format`.
+- Follow [docs/coding-guideline.md](docs/coding-guideline.md), which is based
+  on MISRA C++:2023.
+- Run `scripts/lint.sh` (clang-format and clang-tidy, installed with
+  `pip install -r requirements-lint.txt`). CI runs it too.
 - Every new source file starts with `// SPDX-License-Identifier: Apache-2.0`
   (or `#` for scripts and message files).
 - Safety rules are enforced in code, never only in prompts or comments. The
@@ -37,8 +38,9 @@ for v in nano edge server space air; do
 done
 ```
 
-Say in the pull request what you ran and what passed. Do not describe
-something as working unless you ran it.
+If you changed Core, also run its tests on Zephyr (`scripts/zephyr-setup.sh
+--sdk` once, then `scripts/zephyr-test.sh`). Say in the pull request what you
+ran and what passed. Do not describe something as working unless you ran it.
 
 ## Commits and pull requests
 

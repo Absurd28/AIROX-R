@@ -1,82 +1,11 @@
 mainmenu "AIROX-R configuration"
 
-choice AIROXR_VARIANT
-	prompt "Variant"
-	default AIROXR_VARIANT_EDGE
+# Host builds (CMake presets) start here. Zephyr builds start at zephyr/Kconfig.
+# Both source the same options from Kconfig.airoxr.
+
+config AIROXR_ON_ZEPHYR
+	bool
 	help
-	  The AIROX-R variant to build. Every variant uses the same Core code;
-	  the variant sets which kernel it targets and which features fit.
+	  Set when Core is built as a Zephyr module. Always off here.
 
-config AIROXR_VARIANT_NANO
-	bool "Nano: microcontrollers such as the ESP32 (Zephyr)"
-
-config AIROXR_VARIANT_EDGE
-	bool "Edge: single-board robot computers (Linux with PREEMPT_RT)"
-
-config AIROXR_VARIANT_SERVER
-	bool "Server: fleet and cloud backend (Linux)"
-
-config AIROXR_VARIANT_SPACE
-	bool "Space: flight computers (F Prime on Zephyr or Linux, cFS on RTEMS)"
-
-config AIROXR_VARIANT_AIR
-	bool "Air: drone companion computers beside PX4 or ArduPilot (Linux)"
-
-endchoice
-
-config AIROXR_VARIANT_NAME
-	string
-	default "nano" if AIROXR_VARIANT_NANO
-	default "edge" if AIROXR_VARIANT_EDGE
-	default "server" if AIROXR_VARIANT_SERVER
-	default "space" if AIROXR_VARIANT_SPACE
-	default "air" if AIROXR_VARIANT_AIR
-
-config AIROXR_DETERMINISTIC
-	def_bool AIROXR_VARIANT_NANO || AIROXR_VARIANT_SPACE
-	help
-	  Set for variants that must not allocate after initialisation and
-	  must keep a fixed schedule (Nano and Space).
-
-menu "Core services"
-
-config AIROXR_ACTION_LOG_ENTRIES
-	int "Action log entries kept on the device"
-	range 8 1048576
-	default 64 if AIROXR_VARIANT_NANO
-	default 1024 if AIROXR_VARIANT_SPACE
-	default 65536
-	help
-	  Size of the action log ring buffer. Older entries are overwritten once
-	  they have been uploaded to a higher tier.
-
-config AIROXR_REQUIRE_PHYSICAL_ARM
-	bool "Hazardous actions also need an arm input"
-	default y if AIROXR_VARIANT_NANO || AIROXR_VARIANT_SPACE || AIROXR_VARIANT_AIR
-	help
-	  When set, the permission broker refuses hazardous actions unless an
-	  arm input is active, even with a valid signed token. The arm input is
-	  a physical switch or button, or on Space an earlier "arm" command in
-	  a two-step arm-execute sequence. On by default where no person is at
-	  a screen to confirm (Nano, Space, Air); Edge and Server rely on a
-	  person's confirmation instead (docs/design.md, section 5.1).
-
-endmenu
-
-menu "Assistant (AIRA-R)"
-	depends on AIROXR_VARIANT_EDGE || AIROXR_VARIANT_SERVER || AIROXR_VARIANT_AIR
-
-config AIROXR_ASSISTANT
-	bool "Build support for the local AI assistant"
-	default y
-	help
-	  The assistant proposes actions; Core's permission broker decides.
-	  It is never part of a control loop. Not available on Nano or Space.
-
-config AIROXR_ASSISTANT_AGREEMENT_SAMPLES
-	int "Samples drawn for hazardous actions proposed by the assistant"
-	depends on AIROXR_ASSISTANT
-	range 1 9
-	default 3
-
-endmenu
+rsource "Kconfig.airoxr"

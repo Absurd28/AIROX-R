@@ -21,6 +21,10 @@ inline void report(bool ok, const char* expr, const char* file, int line) {
     }
 }
 
+inline void reset() {
+    failures() = 0;
+}
+
 inline int finish(const char* name) {
     if (failures() == 0) {
         std::printf("%s: all checks passed\n", name);
@@ -31,6 +35,16 @@ inline int finish(const char* name) {
 }
 
 }  // namespace airoxr::test
+
+// Each test file ends with AIROXR_TEST_MAIN(name) { ...; return finish(...); }.
+// On the host that is main(). In the Zephyr ztest app (AIROXR_TEST_NO_MAIN) it
+// is airoxr_run_<name>(), which a ZTEST case calls, so the same checks run on
+// native_sim and on emulated Cortex-M.
+#ifdef AIROXR_TEST_NO_MAIN
+#define AIROXR_TEST_MAIN(name) int airoxr_run_##name()
+#else
+#define AIROXR_TEST_MAIN(name) int main()
+#endif
 
 #define CHECK(expr) ::airoxr::test::report(static_cast<bool>(expr), #expr, __FILE__, __LINE__)
 #define CHECK_STREQ(a, b) \

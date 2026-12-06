@@ -5,7 +5,9 @@
 
 namespace airoxr {
 
-const char* variant_name() noexcept { return CONFIG_AIROXR_VARIANT_NAME; }
+const char* variant_name() noexcept {
+    return CONFIG_AIROXR_VARIANT_NAME;
+}
 
 bool deterministic() noexcept {
 #ifdef CONFIG_AIROXR_DETERMINISTIC

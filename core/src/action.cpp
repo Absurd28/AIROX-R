@@ -7,9 +7,15 @@ namespace airoxr {
 
 namespace {
 
-constexpr Verdict allow() noexcept { return {Decision::kAllow, Reason::kNone}; }
-constexpr Verdict deny(Reason r) noexcept { return {Decision::kDeny, r}; }
-constexpr Verdict ask(Reason r) noexcept { return {Decision::kNeedsConfirmation, r}; }
+constexpr Verdict allow() noexcept {
+    return {Decision::kAllow, Reason::kNone};
+}
+constexpr Verdict deny(Reason r) noexcept {
+    return {Decision::kDeny, r};
+}
+constexpr Verdict ask(Reason r) noexcept {
+    return {Decision::kNeedsConfirmation, r};
+}
 
 }  // namespace
 
@@ -57,32 +63,46 @@ Verdict evaluate(ActionClass cls, const ActionContext& ctx) noexcept {
 
 const char* to_string(ActionClass cls) noexcept {
     switch (cls) {
-        case ActionClass::kRead: return "read";
-        case ActionClass::kActuate: return "actuate";
-        case ActionClass::kConfigure: return "configure";
-        case ActionClass::kHazardous: return "hazardous";
+        case ActionClass::kRead:
+            return "read";
+        case ActionClass::kActuate:
+            return "actuate";
+        case ActionClass::kConfigure:
+            return "configure";
+        case ActionClass::kHazardous:
+            return "hazardous";
     }
     return "unknown";
 }
 
 const char* to_string(Decision decision) noexcept {
     switch (decision) {
-        case Decision::kAllow: return "allow";
-        case Decision::kNeedsConfirmation: return "needs-confirmation";
-        case Decision::kDeny: return "deny";
+        case Decision::kAllow:
+            return "allow";
+        case Decision::kNeedsConfirmation:
+            return "needs-confirmation";
+        case Decision::kDeny:
+            return "deny";
     }
     return "unknown";
 }
 
 const char* to_string(Reason reason) noexcept {
     switch (reason) {
-        case Reason::kNone: return "none";
-        case Reason::kNotArmed: return "not-armed";
-        case Reason::kOutsideEnvelope: return "outside-envelope";
-        case Reason::kNeedsToken: return "needs-token";
-        case Reason::kNoPhysicalArm: return "no-physical-arm";
-        case Reason::kNoAgreement: return "no-agreement";
-        case Reason::kInvalidRequest: return "invalid-request";
+        case Reason::kNone:
+            return "none";
+        case Reason::kNotArmed:
+            return "not-armed";
+        case Reason::kOutsideEnvelope:
+            return "outside-envelope";
+        case Reason::kNeedsToken:
+            return "needs-token";
+        case Reason::kNoPhysicalArm:
+            return "no-physical-arm";
+        case Reason::kNoAgreement:
+            return "no-agreement";
+        case Reason::kInvalidRequest:
+            return "invalid-request";
     }
     return "unknown";
 }

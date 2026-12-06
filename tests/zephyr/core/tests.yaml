@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+common:
+  tags: airoxr
+  platform_allow:
+    - native_sim/native/64
+    - qemu_cortex_m3
+  integration_platforms:
+    - native_sim/native/64
+tests:
+  # Nano defaults: fixed-capacity message containers, no heap. The capacity is
+  # kept small enough for a 64 KB board.
+  airoxr.core.fixed:
+    extra_configs:
+      - CONFIG_AIROXR_MSG_FIXED_CONTAINERS=y
+      - CONFIG_AIROXR_MSG_DEFAULT_CAPACITY=16
+  # The std::string / std::vector flavour, on Zephyr too (heap from the C library).
+  airoxr.core.std:
+    extra_configs:
+      - CONFIG_AIROXR_MSG_FIXED_CONTAINERS=n
