@@ -62,20 +62,26 @@ add_library(airoxr_core
     core/src/cdr.cpp
     core/src/crypto.cpp
     core/src/token.cpp
-    core/src/variant.cpp)
+    core/src/variant.cpp
+    core/src/watchdog.cpp
+    core/src/linux/pal.cpp)
 add_library(airoxr::core ALIAS airoxr_core)
 add_dependencies(airoxr_core airoxr_core_msgs)
 target_include_directories(airoxr_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
     "${AIROXR_GEN_DIR}/include"
     "${AIROXR_GEN_DIR}/msgs")
-target_link_libraries(airoxr_core PUBLIC airoxr_monocypher)
+find_package(Threads REQUIRED)
+target_link_libraries(airoxr_core PUBLIC airoxr_monocypher Threads::Threads)
 target_compile_features(airoxr_core PUBLIC cxx_std_17)
 set_target_properties(airoxr_core PROPERTIES CXX_EXTENSIONS OFF)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(airoxr_core PUBLIC -fno-exceptions -fno-rtti)
     target_compile_options(airoxr_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror)
+    # Bounds-check standard containers in host builds (as Ubuntu's compiler
+    # does by default), so an out-of-range index fails a test here too.
+    target_compile_definitions(airoxr_core PUBLIC _GLIBCXX_ASSERTIONS)
 endif()
 
 if(AIROXR_BUILD_TESTS)

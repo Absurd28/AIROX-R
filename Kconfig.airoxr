@@ -72,6 +72,26 @@ config AIROXR_TOKEN_MAX_LIFETIME_S
 	  bounds how long the broker must remember a used nonce, so a small
 	  replay cache is enough.
 
+config AIROXR_WATCHDOG_TASKS
+	int "Tasks the task watchdog can watch"
+	range 1 64
+	default 8
+
+config AIROXR_PAL_TASK_STACK_SIZE
+	int "Stack size of each periodic task thread (bytes)"
+	depends on AIROXR_ON_ZEPHYR
+	default 4096
+	help
+	  The watchdog's monitor writes action log entries from its task, and
+	  with fixed-capacity messages a record is a few hundred bytes.
+
+config AIROXR_PAL_TASK_PRIORITY
+	int "Priority of periodic task threads"
+	depends on AIROXR_ON_ZEPHYR
+	default 5
+	help
+	  Zephyr thread priority (smaller is higher; 0 and up are preemptible).
+
 endmenu
 
 menu "Messages"

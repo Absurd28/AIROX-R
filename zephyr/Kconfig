@@ -5,6 +5,8 @@
 menuconfig AIROXR
 	bool "AIROX-R Core"
 	depends on CPP
+	# Secure random numbers (nonces, GIDs) where the board has an entropy source.
+	imply CSPRNG_NEEDED
 	help
 	  Build AIROX-R Core (permission broker, CDR messages, ...) into this
 	  application. Needs C++17 (CONFIG_STD_CPP17) and a full C++ library

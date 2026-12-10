@@ -13,6 +13,8 @@ int airoxr_run_crypto();
 int airoxr_run_token();
 int airoxr_run_action_log();
 int airoxr_run_broker();
+int airoxr_run_pal();
+int airoxr_run_watchdog();
 
 #define AIROXR_ZTEST(name)                                                        \
     ZTEST(airoxr_core, test_##name) {                                             \
@@ -29,5 +31,7 @@ AIROXR_ZTEST(crypto)
 AIROXR_ZTEST(token)
 AIROXR_ZTEST(action_log)
 AIROXR_ZTEST(broker)
+AIROXR_ZTEST(pal)
+AIROXR_ZTEST(watchdog)
 
 ZTEST_SUITE(airoxr_core, NULL, NULL, NULL, NULL, NULL);

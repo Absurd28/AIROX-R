@@ -20,6 +20,6 @@ if [ ! -f "$BUILD/compile_commands.json" ]; then
     echo "lint: $BUILD/compile_commands.json not found; configure and build first" >&2
     exit 1
 fi
-echo "lint: clang-tidy on core/src"
-clang-tidy -p "$BUILD" --quiet core/src/*.cpp
+echo "lint: clang-tidy on core/src (Linux PAL; the Zephyr PAL is checked by the Zephyr build)"
+clang-tidy -p "$BUILD" --quiet core/src/*.cpp core/src/linux/*.cpp
 echo "lint: clean"
