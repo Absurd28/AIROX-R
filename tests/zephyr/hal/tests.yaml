@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+tests:
+  # Emulated devices exist only on native_sim.
+  airoxr.hal.emul:
+    tags: airoxr
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64

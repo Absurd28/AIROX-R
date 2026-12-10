@@ -153,6 +153,18 @@ config AIROXR_ZENOH_LOCATOR
 
 endmenu
 
+menu "Devices"
+
+config AIROXR_HAL_MAX_DEVICES
+	int "Devices in the HAL registry"
+	range 1 64
+	default 16
+	help
+	  How many named devices (GPIO lines, PWM channels, buses, encoders,
+	  IMUs) one hal::Registry can hold. Each entry costs about 40 bytes.
+
+endmenu
+
 menu "Assistant (AIRA-R)"
 	depends on AIROXR_VARIANT_EDGE || AIROXR_VARIANT_SERVER || AIROXR_VARIANT_AIR
 

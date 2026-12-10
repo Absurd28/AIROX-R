@@ -21,6 +21,7 @@ if(CONFIG_AIROXR)
         "${AIROXR_ROOT}/core/src/broker.cpp"
         "${AIROXR_ROOT}/core/src/cdr.cpp"
         "${AIROXR_ROOT}/core/src/crypto.cpp"
+        "${AIROXR_ROOT}/core/src/hal.cpp"
         "${AIROXR_ROOT}/core/src/token.cpp"
         "${AIROXR_ROOT}/core/src/variant.cpp"
         "${AIROXR_ROOT}/core/src/node.cpp"
@@ -28,6 +29,7 @@ if(CONFIG_AIROXR)
         "${AIROXR_ROOT}/core/src/transport.cpp"
         "${AIROXR_ROOT}/core/src/watchdog.cpp"
         "${AIROXR_ROOT}/core/src/zenoh_transport.cpp"
+        "${AIROXR_ROOT}/core/src/zephyr/hal.cpp"
         "${AIROXR_ROOT}/core/src/zephyr/pal.cpp"
         # Monocypher (BSD-2-Clause), vendored unchanged: Ed25519 for signed tokens.
         "${AIROXR_ROOT}/third_party/monocypher/monocypher.c"

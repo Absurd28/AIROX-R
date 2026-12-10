@@ -61,6 +61,7 @@ add_library(airoxr_core
     core/src/broker.cpp
     core/src/cdr.cpp
     core/src/crypto.cpp
+    core/src/hal.cpp
     core/src/token.cpp
     core/src/variant.cpp
     core/src/node.cpp
@@ -68,6 +69,7 @@ add_library(airoxr_core
     core/src/transport.cpp
     core/src/watchdog.cpp
     core/src/zenoh_transport.cpp
+    core/src/linux/hal.cpp
     core/src/linux/pal.cpp)
 add_library(airoxr::core ALIAS airoxr_core)
 add_dependencies(airoxr_core airoxr_core_msgs)
