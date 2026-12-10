@@ -2,6 +2,13 @@
 // The Zephyr device backends against Zephyr's own emulators. Each test drives
 // a device through AIROX-R's interface and checks, through the emulator's
 // back door, that the hardware side saw exactly that.
+//
+// The C++ library comes first: Zephyr's toolchain header defines __unused as
+// an attribute, and with CI's host GCC 13 a standard header included after it
+// failed to compile ("declaration does not declare anything").
+#include <cmath>
+#include <cstring>
+
 #include <zephyr/device.h>
 #include <zephyr/drivers/emul.h>
 #include <zephyr/drivers/emul_sensor.h>
@@ -10,9 +17,6 @@
 #include <zephyr/drivers/serial/uart_emul.h>
 #include <zephyr/fff.h>
 #include <zephyr/ztest.h>
-
-#include <cmath>
-#include <cstring>
 
 #include "airoxr/hal.hpp"
 #include "airoxr/hal_zephyr.hpp"
