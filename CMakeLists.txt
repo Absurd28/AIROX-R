@@ -109,6 +109,11 @@ if(CONFIG_AIROXR_TRANSPORT_ZENOH)
     target_link_libraries(airoxr_core PUBLIC zenohpico::lib)
 endif()
 
+# Example apps (the Linux half of the two-tier check, tests/integration).
+if(CONFIG_AIROXR_TRANSPORT_ZENOH)
+    add_subdirectory(apps/pong_linux)
+endif()
+
 if(AIROXR_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
