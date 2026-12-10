@@ -5,8 +5,6 @@
 #include <zephyr/kernel.h>
 #include <zephyr/random/random.h>
 
-#include <algorithm>
-
 namespace airoxr::pal {
 
 namespace {
@@ -105,7 +103,11 @@ void PeriodicTask::loop() noexcept {
         fn_(ctx_);
         next += period_ns_;
         const std::int64_t now = monotonic_ns();
-        next = std::max(next, now);  // overran: skip missed periods
+        // Overran: skip missed periods. (No <algorithm> here: after Zephyr's
+        // headers, its __unused macro breaks some C libraries' headers.)
+        if (next < now) {
+            next = now;
+        }
         k_sleep(K_NSEC(next - now));
     }
 }
