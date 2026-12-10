@@ -1,8 +1,9 @@
 # AIROX-R
 
-AIROX-R is an open-source robotics OS family. One C++ framework, called
-**Core**, runs on reused kernels from microcontrollers up to servers and
-flight computers. It gives every robot the same message bus, a permission
+AIROX-R is an open-source robotics OS family. It is an OS layer, not a new
+kernel and it has no drivers of its own: one C++ framework, called **Core**,
+runs on existing kernels, from Zephyr on microcontrollers to Linux on robot
+computers, servers and flight computers. It gives every robot the same message bus, a permission
 broker enforced in code, a tamper-evident action log and health monitoring.
 On larger machines a local AI assistant, AIRA-R, can propose actions, but it
 is never part of a control loop and the broker decides what runs.
@@ -11,11 +12,13 @@ It follows the ideas of [AIRUX](https://github.com/Absurd28/AIRUX_OS): an
 assistant that confirms before risky actions, does not act on things that
 are not there, and checks the result before saying it is done.
 
-> **Status: Phase 0 (foundations).** Nothing here runs on a robot yet. The
-> repository holds the design, the build system, the first pieces of Core
-> (the broker's decision rule, CDR messages generated from `.msg` files) and
-> tests that run on the host, on Zephyr's `native_sim` and on an emulated
-> Cortex-M3. It is not certified for any safety use.
+> **Status: Phase 1 (two tiers, in simulation).** Core has a node API,
+> a Zenoh transport that ROS 2 (`rmw_zenoh`) understands, a permission broker
+> with signed confirmation tokens, a hash-chained action log and a task
+> watchdog. A Zephyr node on an emulated Cortex-M3 (QEMU) and a Linux node
+> exchange typed messages, and a stock ROS 2 node receives the Zephyr node's
+> topic. Nothing here has run on a real robot or board yet, and it is not
+> certified for any safety use.
 
 ## Variants
 
@@ -52,7 +55,14 @@ Each variant has a preset: `nano-host`, `edge-host`, `server-host`,
 configuration and run the tests on your machine. They include a check that
 the CDR bytes Core produces are identical to those of
 [rosbags](https://gitlab.com/ternaris/rosbags), an independent ROS 2
-implementation. Board presets (for example ESP32-S3) come in Phase 1.
+implementation. Board presets (for example ESP32-S3) come after the
+simulator checks.
+
+Edge, Server and Air builds include the Zenoh transport: configuring fetches
+zenoh-pico 1.10.2 (checked against a pinned SHA-256). Its test,
+`test_zenoh`, needs the Zenoh router; `scripts/get-zenohd.sh` downloads
+`zenohd` 1.10.2 to `~/.cache/airoxr-zenohd` (pinned SHA-256). Without it the
+test is skipped.
 
 Core always builds as it must on a microcontroller: C++17, no exceptions, no
 RTTI, warnings as errors. Code that passes the host build therefore fits
@@ -75,6 +85,24 @@ std::uint8_t buf[256];
 auto size = airoxr::serialize(rec, buf, sizeof(buf));   // Result<size_t, CdrError>
 ```
 
+## Nodes
+
+Robot code is written against `airoxr::Node`. A node publishes and
+subscribes to typed messages, asks the permission broker before acting, and
+runs periodic work that the watchdog watches. Topic keys, type hashes and
+attachments follow `rmw_zenoh`, so ROS 2 nodes see AIROX-R topics with no
+bridge.
+
+```cpp
+airoxr::ZenohTransport transport;
+transport.open("tcp/127.0.0.1:7447");             // a Zenoh router
+airoxr::Node node("talker", transport, &broker, &watchdog);
+node.announce();                                   // visible to `ros2 node list`
+auto pub = node.advertise<std_msgs::msg::String>("/chatter");
+pub.value().publish(msg);
+node.subscribe<airoxr_msgs::msg::Pong>("airoxr/pong", on_pong, ctx);
+```
+
 ## Zephyr
 
 Core is also a Zephyr module (`zephyr/module.yml`): add this repository to a
@@ -87,7 +115,21 @@ scripts/zephyr-test.sh          # twister on native_sim/native/64 and qemu_corte
 ```
 
 The setup needs no root access. The workspace and SDK take about 3 GB of disk
-(2 GB of it the SDK).
+(2 GB of it the SDK). It also fetches zenoh-pico 1.10.2 as a Zephyr module.
+
+## Two-tier and ROS 2 checks
+
+```sh
+scripts/get-zenohd.sh
+tests/integration/two_tier.sh      # Zephyr node in QEMU <-> Linux node, 10 ping/pongs via zenohd
+tests/integration/ros2_interop.sh  # ROS 2 Lyrical (Docker) receives /chatter from the Zephyr node
+```
+
+The Zephyr node (`apps/ping_zephyr`) runs on an emulated Arm Cortex-M3
+(mps2/an385) in QEMU with user networking, so no TAP device or root is
+needed. Why not `native_sim` is in
+[decision 4](docs/decisions/0004-simulation-first.md). The ROS 2 check needs
+Docker and pulls `ros:lyrical-ros-base` (about 1 GB). Both run in CI.
 
 ## Lint
 
@@ -103,9 +145,10 @@ The rules are in [docs/coding-guideline.md](docs/coding-guideline.md).
 | Path | What it holds |
 | --- | --- |
 | `Kconfig`, `Kconfig.airoxr`, `configs/` | Feature options and one defconfig per variant |
-| `core/` | Core: `Result<T,E>`, the broker's decision rule, CDR, fixed-capacity containers |
+| `core/` | Core: node API, transports, broker, signed tokens, action log, watchdog, CDR, platform layer |
+| `apps/` | `ping_zephyr` (Zephyr) and `pong_linux` (Linux), used by the two-tier check |
 | `msgs/` | Message definitions in ROS 2 `.msg` syntax |
-| `tests/` | Unit tests (CTest on the host, ztest on Zephyr), test messages, rosbags cross-check |
+| `tests/` | Unit tests (CTest on the host, ztest on Zephyr), rosbags cross-checks, `integration/` checks |
 | `zephyr/` | Zephyr module files |
 | `cmake/`, `scripts/` | Build helpers: Kconfig, message generator, Zephyr setup and tests, lint |
 | `docs/` | Design study, decision records, coding guideline |
