@@ -12,6 +12,8 @@ jobs:
   host:
     name: ${{ matrix.variant }} (host)
     runs-on: ubuntu-latest
+    env:
+      AIROXR_REQUIRE_ZENOHD: 1
     strategy:
       fail-fast: false
       matrix:
@@ -23,11 +25,13 @@ jobs:
           python-version: "3.13"
       - name: Install build tools
         run: python -m pip install -r requirements-dev.txt
+      - name: Zenoh router for the transport test
+        run: scripts/get-zenohd.sh
       - name: Configure
         run: cmake --preset ${{ matrix.variant }}-host -DPython3_EXECUTABLE="$(command -v python)"
       - name: Build
         run: cmake --build --preset ${{ matrix.variant }}-host
-      - name: Test (unit tests, msggen tests, CDR cross-check against rosbags)
+      - name: Test (unit tests, msggen tests, CDR and type-hash cross-checks, Zenoh)
         run: ctest --preset ${{ matrix.variant }}-host
 
   lint:

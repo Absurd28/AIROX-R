@@ -17,6 +17,10 @@ if AIROXR
 config AIROXR_ON_ZEPHYR
 	def_bool y
 
+# zenoh-pico is a separate Zephyr module (scripts/zephyr-setup.sh fetches it).
+config AIROXR_HAS_ZENOH
+	def_bool ZENOH_PICO
+
 rsource "../Kconfig.airoxr"
 
 endif # AIROXR

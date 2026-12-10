@@ -22,6 +22,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import re
 import sys
 from dataclasses import dataclass, field
@@ -296,7 +298,89 @@ def decode_element(t: Type, expr: str) -> str:
     return f"decode(r, {expr});"
 
 
-def generate(msg: Message) -> str:
+# Field type ids of type_description_interfaces/msg/FieldType (ROS 2, REP 2011).
+TYPE_IDS = {
+    "int8": 2, "uint8": 3, "int16": 4, "uint16": 5, "int32": 6, "uint32": 7,
+    "int64": 8, "uint64": 9, "float32": 10, "float64": 11, "char": 13,
+    "bool": 15, "byte": 16, "string": 17,
+}
+TYPE_ID_NESTED = 1
+TYPE_ID_BOUNDED_STRING = 21
+TYPE_ID_STEP = {"": 0, "fixed": 48, "bounded": 96, "unbounded": 144}
+
+
+def ros_type_name(base: str) -> str:
+    """pkg/Name -> pkg/msg/Name, the name ROS 2 type descriptions use."""
+    pkg, name = base.split("/")
+    return f"{pkg}/msg/{name}"
+
+
+def dds_type_name(msg: Message) -> str:
+    """The type name rmw_zenoh puts in keys: pkg::msg::dds_::Name_."""
+    return f"{msg.package}::msg::dds_::{msg.name}_"
+
+
+def _field_description(f: Field) -> dict:
+    t = f.type
+    if t.array == "fixed":
+        step, capacity = TYPE_ID_STEP["fixed"], t.array_size
+    elif t.array == "seq" and t.array_size:
+        step, capacity = TYPE_ID_STEP["bounded"], t.array_size
+    elif t.array == "seq":
+        step, capacity = TYPE_ID_STEP["unbounded"], 0
+    else:
+        step, capacity = 0, 0
+    nested = ""
+    string_capacity = 0
+    if t.is_nested:
+        tid = TYPE_ID_NESTED
+        nested = ros_type_name(t.base)
+    elif t.is_string and t.string_bound:
+        tid = TYPE_ID_BOUNDED_STRING
+        string_capacity = t.string_bound
+    else:
+        tid = TYPE_IDS[t.base]
+    return {
+        "name": f.name,
+        "type": {
+            "type_id": step + tid,
+            "capacity": capacity,
+            "string_capacity": string_capacity,
+            "nested_type_name": nested,
+        },
+    }
+
+
+def type_hash(msg: Message, by_name: dict[str, Message]) -> str:
+    """RIHS01 type hash (REP 2011): SHA-256 of the JSON type description,
+    default values left out, as rosidl_generator_type_description computes it.
+    tests/check_type_hashes.py compares it with rosbags and a published value."""
+    described: dict[str, dict] = {}
+
+    def describe(m: Message) -> None:
+        name = ros_type_name(m.full_name)
+        if name in described:
+            return
+        fields = [_field_description(f) for f in m.fields] or [{
+            "name": "structure_needs_at_least_one_member",
+            "type": {"type_id": TYPE_IDS["uint8"], "capacity": 0, "string_capacity": 0,
+                     "nested_type_name": ""},
+        }]
+        described[name] = {"type_name": name, "fields": fields}
+        for f in m.fields:
+            if f.type.is_nested:
+                describe(by_name[f.type.base])
+
+    describe(msg)
+    own = ros_type_name(msg.full_name)
+    doc = {
+        "type_description": described[own],
+        "referenced_type_descriptions": [d for n, d in sorted(described.items()) if n != own],
+    }
+    return "RIHS01_" + hashlib.sha256(json.dumps(doc).encode()).hexdigest()
+
+
+def generate(msg: Message, by_name: dict[str, Message] | None = None) -> str:
     deps = sorted({f.type.base for f in msg.fields if f.type.is_nested})
     has_string = any(f.type.is_string for f in msg.fields)
     has_seq = any(f.type.array == "seq" for f in msg.fields)
@@ -331,6 +415,12 @@ def generate(msg: Message) -> str:
         else:
             emit(f"    static constexpr {PRIMITIVES[c.type][0]} {c.name} = {c.value};")
     if msg.constants:
+        emit("")
+    if by_name is not None:
+        emit("    // ROS 2 type identity, as rmw_zenoh uses it in keys.")
+        emit(f'    static constexpr const char* kRosTypeName = "{ros_type_name(msg.full_name)}";')
+        emit(f'    static constexpr const char* kDdsTypeName = "{dds_type_name(msg)}";')
+        emit(f'    static constexpr const char* kTypeHash = "{type_hash(msg, by_name)}";')
         emit("")
     for f in msg.fields:
         emit(f"    {field_cpp(f.type)} {f.name}{{}};")
@@ -432,6 +522,7 @@ def main(argv: list[str] | None = None) -> int:
         if dupes:
             raise MsgError(f"defined more than once: {', '.join(sorted(dupes))}")
         check_dependencies(msgs)
+        by_name = {m.full_name: m for m in msgs}
     except MsgError as e:
         print(f"msggen: error: {e}", file=sys.stderr)
         return 1
@@ -444,7 +535,7 @@ def main(argv: list[str] | None = None) -> int:
             print(dest.as_posix())
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(generate(m), encoding="utf-8", newline="\n")
+        dest.write_text(generate(m, by_name), encoding="utf-8", newline="\n")
     return 0
 
 

@@ -8,4 +8,9 @@ config AIROXR_ON_ZEPHYR
 	help
 	  Set when Core is built as a Zephyr module. Always off here.
 
+config AIROXR_HAS_ZENOH
+	def_bool y
+	help
+	  zenoh-pico can be built (host builds fetch it).
+
 rsource "Kconfig.airoxr"

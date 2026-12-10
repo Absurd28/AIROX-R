@@ -30,7 +30,9 @@ target_sources(app PRIVATE
     "${AIROXR_ROOT}/tests/test_action_log.cpp"
     "${AIROXR_ROOT}/tests/test_broker.cpp"
     "${AIROXR_ROOT}/tests/test_pal.cpp"
-    "${AIROXR_ROOT}/tests/test_watchdog.cpp")
+    "${AIROXR_ROOT}/tests/test_watchdog.cpp"
+    "${AIROXR_ROOT}/tests/test_ros2_keys.cpp"
+    "${AIROXR_ROOT}/tests/test_node.cpp")
 target_include_directories(app PRIVATE
     "${AIROXR_ROOT}/tests"
     "${CMAKE_CURRENT_BINARY_DIR}/test_msgs")

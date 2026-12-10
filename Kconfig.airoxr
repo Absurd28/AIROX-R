@@ -115,6 +115,44 @@ config AIROXR_MSG_DEFAULT_CAPACITY
 
 endmenu
 
+menu "Transport"
+
+config AIROXR_ROS_DOMAIN_ID
+	int "ROS 2 domain id"
+	range 0 232
+	default 0
+	help
+	  Nodes only see ROS 2 nodes in the same domain (ROS_DOMAIN_ID).
+
+config AIROXR_TRANSPORT_MTU
+	int "Largest encoded message (bytes)"
+	range 64 1048576
+	default 1024 if AIROXR_DETERMINISTIC
+	default 16384
+	help
+	  Publishers encode into a buffer of this size on the stack.
+
+config AIROXR_TRANSPORT_ZENOH
+	bool "Zenoh transport (zenoh-pico)"
+	depends on AIROXR_HAS_ZENOH
+	default y if !AIROXR_ON_ZEPHYR && !AIROXR_DETERMINISTIC
+	help
+	  Talk to other nodes, and to ROS 2 nodes using rmw_zenoh, through a
+	  Zenoh router. Without it only the in-process loopback transport is
+	  built (enough for unit tests). Host builds fetch zenoh-pico 1.10.2
+	  at configure time; Zephyr builds need the zenoh-pico module and
+	  CONFIG_ZENOH_PICO.
+
+config AIROXR_ZENOH_LOCATOR
+	string "Zenoh router to connect to"
+	depends on AIROXR_TRANSPORT_ZENOH
+	default "tcp/127.0.0.1:7447"
+	help
+	  Nodes run in client mode and connect here; rmw_zenoh's router
+	  (rmw_zenohd) listens on tcp/7447 by default.
+
+endmenu
+
 menu "Assistant (AIRA-R)"
 	depends on AIROXR_VARIANT_EDGE || AIROXR_VARIANT_SERVER || AIROXR_VARIANT_AIR
 

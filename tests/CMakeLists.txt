@@ -23,10 +23,21 @@ endfunction()
 
 foreach(name IN ITEMS test_result test_action test_variant test_cdr test_msgs
                      test_crypto test_token test_action_log test_broker
-                     test_pal test_watchdog)
+                     test_pal test_watchdog test_ros2_keys test_node)
     airoxr_test_target(${name})
     add_test(NAME ${name} COMMAND ${name})
 endforeach()
+
+# ZenohTransport against a real router. zenohd 1.10.2 (the standalone release
+# zip) is looked for in ~/.cache/airoxr-zenohd; without it the test is skipped.
+if(CONFIG_AIROXR_TRANSPORT_ZENOH)
+    find_program(AIROXR_ZENOHD zenohd PATHS "$ENV{HOME}/.cache/airoxr-zenohd" NO_DEFAULT_PATH)
+    find_program(AIROXR_ZENOHD zenohd)
+    airoxr_test_target(test_zenoh)
+    add_test(NAME test_zenoh
+        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/with_zenohd.sh" "${AIROXR_ZENOHD}" $<TARGET_FILE:test_zenoh>)
+    set_tests_properties(test_zenoh PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+endif()
 
 # Expected name comes from the defconfig's file name (edge_defconfig -> "edge"),
 # independently of what Kconfig produced, so the test catches a mismatch.
@@ -46,6 +57,11 @@ add_test(NAME crypto_matches_python
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_crypto.py"
             --tool "$<TARGET_FILE:crypto_tool>"
             --token-script "${PROJECT_SOURCE_DIR}/scripts/airoxr-token.py")
+
+# ROS 2 type hashes (RIHS01) against rosbags and ROS 2's published value.
+add_test(NAME type_hashes_match_ros2
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_type_hashes.py"
+            --gen-dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 # Generator unit tests.
 add_test(NAME msggen_unit

@@ -63,7 +63,11 @@ add_library(airoxr_core
     core/src/crypto.cpp
     core/src/token.cpp
     core/src/variant.cpp
+    core/src/node.cpp
+    core/src/ros2_keys.cpp
+    core/src/transport.cpp
     core/src/watchdog.cpp
+    core/src/zenoh_transport.cpp
     core/src/linux/pal.cpp)
 add_library(airoxr::core ALIAS airoxr_core)
 add_dependencies(airoxr_core airoxr_core_msgs)
@@ -82,6 +86,27 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     # Bounds-check standard containers in host builds (as Ubuntu's compiler
     # does by default), so an out-of-range index fails a test here too.
     target_compile_definitions(airoxr_core PUBLIC _GLIBCXX_ASSERTIONS)
+endif()
+
+# zenoh-pico (Apache-2.0 OR EPL-2.0) for the Zenoh transport, fetched at
+# configure time and checked against a pinned SHA-256. Point
+# AIROXR_ZENOH_PICO_URL at a mirror or a local file:// copy to build offline.
+if(CONFIG_AIROXR_TRANSPORT_ZENOH)
+    include(FetchContent)
+    set(AIROXR_ZENOH_PICO_URL
+        "https://github.com/eclipse-zenoh/zenoh-pico/archive/refs/tags/1.10.2.tar.gz"
+        CACHE STRING "zenoh-pico 1.10.2 source tarball")
+    FetchContent_Declare(zenohpico
+        URL "${AIROXR_ZENOH_PICO_URL}"
+        URL_HASH SHA256=e862b5faecdc97c1c35de2c38fe4125887dccd582bd975352bf67e1a900fcb19
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SYSTEM)
+    set(BUILD_SHARED_LIBS OFF)
+    set(BUILD_EXAMPLES OFF)
+    set(BUILD_TOOLS OFF)
+    set(BUILD_TESTING OFF)
+    FetchContent_MakeAvailable(zenohpico)
+    target_link_libraries(airoxr_core PUBLIC zenohpico::lib)
 endif()
 
 if(AIROXR_BUILD_TESTS)

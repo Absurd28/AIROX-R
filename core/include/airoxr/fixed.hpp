@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <iterator>
 #include <type_traits>
 
 namespace airoxr {
@@ -25,11 +26,32 @@ class FixedString {
             std::memcpy(data_.data(), s, len);
         }
         size_ = len;
-        data_[len] = '\0';
+        data_.at(len) = '\0';
         return true;
     }
     [[nodiscard]] bool assign(const char* s) noexcept {
         return assign(s, (s == nullptr) ? 0 : std::strlen(s));
+    }
+
+    /// Append len bytes from s. False (and unchanged) if the result would exceed N.
+    [[nodiscard]] bool append(const char* s, std::size_t len) noexcept {
+        if (len > N - size_ || (len > 0 && s == nullptr)) {
+            return false;
+        }
+        if (len > 0) {
+            std::memcpy(std::next(data_.data(), static_cast<std::ptrdiff_t>(size_)), s, len);
+        }
+        size_ += len;
+        data_.at(size_) = '\0';
+        return true;
+    }
+    [[nodiscard]] bool append(const char* s) noexcept {
+        return append(s, (s == nullptr) ? 0 : std::strlen(s));
+    }
+    [[nodiscard]] bool push_back(char c) noexcept { return append(&c, 1); }
+    void clear() noexcept {
+        size_ = 0;
+        data_.at(0) = '\0';
     }
 
     [[nodiscard]] constexpr std::size_t size() const noexcept { return size_; }

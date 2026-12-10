@@ -48,6 +48,7 @@ class [[nodiscard]] Result {
 
     /// The value. Precondition: has_value(). Check first; there is no exception to catch.
     [[nodiscard]] constexpr const T& value() const noexcept { return *value_if(); }
+    [[nodiscard]] constexpr T& value() noexcept { return *std::get_if<0>(&storage_); }
     /// The error. Precondition: !has_value().
     [[nodiscard]] constexpr const E& error() const noexcept { return *error_if(); }
 
