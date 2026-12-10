@@ -2,7 +2,9 @@
 #include "airoxr/crypto.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
+#include <iterator>
 
 extern "C" {
 #include "monocypher-ed25519.h"
@@ -114,11 +116,13 @@ Sha256Digest Sha256::finish() noexcept {
     block_[block_len_] = 0x80;
     ++block_len_;
     if (block_len_ > 56) {
-        std::memset(&block_[block_len_], 0, block_.size() - block_len_);
+        std::fill(std::next(block_.begin(), static_cast<std::ptrdiff_t>(block_len_)), block_.end(),
+                  std::uint8_t{0});
         compress();
         block_len_ = 0;
     }
-    std::memset(&block_[block_len_], 0, 56 - block_len_);
+    std::fill(std::next(block_.begin(), static_cast<std::ptrdiff_t>(block_len_)),
+              std::next(block_.begin(), 56), std::uint8_t{0});
     for (std::size_t i = 0; i < 8; ++i) {
         block_[56 + i] = static_cast<std::uint8_t>(bit_len >> (8U * (7U - i)));
     }
