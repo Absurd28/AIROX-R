@@ -12,6 +12,9 @@
 
 set(AIROXR_MSGGEN "${CMAKE_CURRENT_LIST_DIR}/../scripts/msggen/msggen.py")
 get_filename_component(AIROXR_MSGGEN "${AIROXR_MSGGEN}" ABSOLUTE)
+# Storage for unbounded fields with fixed containers (Nano, Space).
+set(AIROXR_MSG_CAPACITIES "${CMAKE_CURRENT_LIST_DIR}/../msgs/capacities.txt")
+get_filename_component(AIROXR_MSG_CAPACITIES "${AIROXR_MSG_CAPACITIES}" ABSOLUTE)
 
 function(airoxr_generate_messages)
     cmake_parse_arguments(ARG "" "TARGET;OUT_DIR;PYTHON" "MSG_FILES" ${ARGN})
@@ -33,8 +36,9 @@ function(airoxr_generate_messages)
 
     add_custom_command(
         OUTPUT ${outputs}
-        COMMAND "${ARG_PYTHON}" "${AIROXR_MSGGEN}" --out-dir "${ARG_OUT_DIR}" ${ARG_MSG_FILES}
-        DEPENDS ${ARG_MSG_FILES} "${AIROXR_MSGGEN}"
+        COMMAND "${ARG_PYTHON}" "${AIROXR_MSGGEN}" --out-dir "${ARG_OUT_DIR}"
+                --capacities "${AIROXR_MSG_CAPACITIES}" ${ARG_MSG_FILES}
+        DEPENDS ${ARG_MSG_FILES} "${AIROXR_MSGGEN}" "${AIROXR_MSG_CAPACITIES}"
         COMMENT "Generating message headers (${ARG_TARGET})"
         VERBATIM)
     add_custom_target(${ARG_TARGET} DEPENDS ${outputs})

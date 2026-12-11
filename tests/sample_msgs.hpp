@@ -10,9 +10,11 @@
 #include "airoxr/msg_containers.hpp"
 #include "airoxr_msgs/msg/action_record.hpp"
 #include "airoxr_test_msgs/msg/all_types.hpp"
+#include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
+#include "std_msgs/msg/bool.hpp"
 
 namespace airoxr::test {
 
@@ -142,6 +144,36 @@ inline bool fill_sample(geometry_msgs::msg::Twist& m) {
     m.angular.x = 0.0;
     m.angular.y = 0.0;
     m.angular.z = -1.5;
+    return true;
+}
+
+inline bool fill_sample(diagnostic_msgs::msg::DiagnosticArray& m) {
+    bool ok = true;
+    m.header.stamp.sec = 1765400000;
+    m.header.stamp.nanosec = 250000000U;
+    ok = msg_resize(m.status, 1) && ok;
+    if (!ok) {
+        return false;
+    }
+    auto& s = m.status[0];
+    s.level = diagnostic_msgs::msg::DiagnosticStatus::WARN;
+    ok = msg_set(s.name, "nano_lite: health") && ok;
+    ok = msg_set(s.message, "low heap") && ok;
+    ok = msg_set(s.hardware_id, "esp8266-00a1b2c3") && ok;
+    const char* pairs[][2] = {{"uptime_s", "3600"}, {"free_heap", "9120"}, {"led", "on"}};
+    for (const auto& kv : pairs) {
+        ok = msg_resize(s.values, s.values.size() + 1) && ok;
+        if (!ok) {
+            return false;
+        }
+        ok = msg_set(s.values[s.values.size() - 1].key, kv[0]) && ok;
+        ok = msg_set(s.values[s.values.size() - 1].value, kv[1]) && ok;
+    }
+    return ok;
+}
+
+inline bool fill_sample(std_msgs::msg::Bool& m) {
+    m.data = true;
     return true;
 }
 

@@ -28,17 +28,18 @@ namespace airoxr {
 
 inline constexpr std::size_t kMsgDefaultCapacity = CONFIG_AIROXR_MSG_DEFAULT_CAPACITY;
 
-/// Bound 0 means unbounded in the .msg file.
-template <std::size_t Bound>
-using msg_string = FixedString<(Bound == 0) ? kMsgDefaultCapacity : Bound>;
-template <typename T, std::size_t Bound>
-using msg_vector = FixedVector<T, (Bound == 0) ? kMsgDefaultCapacity : Bound>;
+/// Bound 0 means unbounded in the .msg file. Cap, when not 0, is the storage
+/// msgs/capacities.txt gives that unbounded field instead of the default.
+template <std::size_t Bound, std::size_t Cap = 0>
+using msg_string = FixedString<(Bound != 0) ? Bound : ((Cap != 0) ? Cap : kMsgDefaultCapacity)>;
+template <typename T, std::size_t Bound, std::size_t Cap = 0>
+using msg_vector = FixedVector<T, (Bound != 0) ? Bound : ((Cap != 0) ? Cap : kMsgDefaultCapacity)>;
 
 #else
 
-template <std::size_t Bound>
+template <std::size_t Bound, std::size_t Cap = 0>
 using msg_string = std::string;
-template <typename T, std::size_t Bound>
+template <typename T, std::size_t Bound, std::size_t Cap = 0>
 using msg_vector = std::vector<T>;
 
 inline bool msg_assign(std::string& s, const char* p, std::size_t n) {

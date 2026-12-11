@@ -4,7 +4,7 @@
 //   msg_golden encode KEY       print the sample as hex CDR
 //   msg_golden check  KEY HEX   decode HEX; exit 0 if it equals the sample
 //
-// KEY: all_types, action_record, imu, joint_state or twist.
+// KEY: all_types, action_record, imu, joint_state, twist, diagnostics or bool.
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -82,7 +82,7 @@ int run(bool is_encode, const char* hex) {
 int usage() {
     std::fprintf(stderr,
                  "usage: msg_golden encode|check "
-                 "all_types|action_record|imu|joint_state|twist [HEX]\n");
+                 "all_types|action_record|imu|joint_state|twist|diagnostics|bool [HEX]\n");
     return 2;
 }
 
@@ -113,6 +113,12 @@ int main(int argc, char** argv) {
     }
     if (std::strcmp(key, "twist") == 0) {
         return run<geometry_msgs::msg::Twist>(is_encode, hex);
+    }
+    if (std::strcmp(key, "diagnostics") == 0) {
+        return run<diagnostic_msgs::msg::DiagnosticArray>(is_encode, hex);
+    }
+    if (std::strcmp(key, "bool") == 0) {
+        return run<std_msgs::msg::Bool>(is_encode, hex);
     }
     return usage();
 }

@@ -63,7 +63,19 @@ def lyrical_samples():
     )
     twist = T["geometry_msgs/msg/Twist"](
         linear=Vector3(x=0.3, y=0.0, z=0.0), angular=Vector3(x=0.0, y=0.0, z=-1.5))
+    KeyValue = T["diagnostic_msgs/msg/KeyValue"]
+    diagnostics = T["diagnostic_msgs/msg/DiagnosticArray"](
+        header=Header(stamp=Time(sec=1765400000, nanosec=250000000), frame_id=""),
+        status=[T["diagnostic_msgs/msg/DiagnosticStatus"](
+            level=1, name="nano_lite: health", message="low heap",
+            hardware_id="esp8266-00a1b2c3",
+            values=[KeyValue(key="uptime_s", value="3600"), KeyValue(key="free_heap", value="9120"),
+                    KeyValue(key="led", value="on")])],
+    )
+    boolean = T["std_msgs/msg/Bool"](data=True)
     return store, {
+        "diagnostics": (diagnostics, "diagnostic_msgs/msg/DiagnosticArray"),
+        "bool": (boolean, "std_msgs/msg/Bool"),
         "imu": (imu, "sensor_msgs/msg/Imu"),
         "joint_state": (joint_state, "sensor_msgs/msg/JointState"),
         "twist": (twist, "geometry_msgs/msg/Twist"),

@@ -122,6 +122,35 @@ class MainTests(unittest.TestCase):
         a = self.d.add("pkg", "W", "wstring w\n")
         self.assertEqual(msggen.main(["--out-dir", str(self.out), str(a)]), 1)
 
+    def test_capacities(self) -> None:
+        kv = self.d.add("pkg", "Kv", "string key\nstring<=4 brief\nuint8[] data\nuint8[<=3] few\n")
+        caps = self.d.root / "caps.txt"
+        caps.write_text("# comment\npkg/Kv.key 24  # trailing comment\npkg/Kv.data 5\n"
+                        "other/Msg.field 9\n", encoding="utf-8")
+        args = ["--out-dir", str(self.out), "--capacities", str(caps), str(kv)]
+        self.assertEqual(msggen.main(args), 0)
+        text = (self.out / "pkg" / "msg" / "kv.hpp").read_text(encoding="utf-8")
+        self.assertIn("::airoxr::msg_string<0, 24> key{};", text)
+        self.assertIn("::airoxr::msg_vector<std::uint8_t, 0, 5> data{};", text)
+        self.assertIn("::airoxr::msg_string<4> brief{};", text)  # bounded: untouched
+        # Only storage changes: the wire bounds (0 = unbounded) and the hash stay.
+        self.assertIn("w.write_string(m.key, 0);", text)
+        plain = msggen.parse_msg(kv)
+        sized = msggen.parse_msg(kv)
+        msggen.apply_capacities([sized], caps)
+        self.assertEqual(sized.fields[0].type.capacity, 24)
+        self.assertEqual(msggen.type_hash(sized, {sized.full_name: sized}),
+                         msggen.type_hash(plain, {plain.full_name: plain}))
+
+    def test_capacities_rejections(self) -> None:
+        kv = self.d.add("pkg", "Kv", "string key\nstring<=4 brief\nuint8[3] fixed\n")
+        caps = self.d.root / "caps.txt"
+        for line in ("pkg/Kv.nope 4", "pkg/Kv.brief 8", "pkg/Kv.fixed 8", "pkg/Kv.key 0",
+                     "pkg/Kv.key", "pkgKvkey 3"):
+            caps.write_text(line + "\n", encoding="utf-8")
+            args = ["--out-dir", str(self.out), "--capacities", str(caps), str(kv)]
+            self.assertEqual(msggen.main(args), 1, line)
+
 
 if __name__ == "__main__":
     unittest.main()

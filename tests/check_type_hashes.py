@@ -61,7 +61,8 @@ def main() -> int:
     print(f"type hashes: {len(msgs) - bad}/{len(msgs)} match rosbags")
 
     lyrical = get_typestore(Stores.ROS2_LYRICAL)
-    standard = ("builtin_interfaces/", "std_msgs/", "geometry_msgs/", "sensor_msgs/")
+    standard = ("builtin_interfaces/", "std_msgs/", "geometry_msgs/", "sensor_msgs/",
+                "diagnostic_msgs/")
     checked = 0
     for m in msgs:
         if not m.full_name.startswith(standard):

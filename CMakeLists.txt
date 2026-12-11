@@ -141,11 +141,13 @@ if(CONFIG_AIROXR_TRANSPORT_ZENOH)
 endif()
 
 # Apps: pong_linux (the Linux half of the two-tier check), base_controller and
-# teleop_cli (the simulated drive, tests/integration/sim_drive.sh).
+# teleop_cli (the simulated drive, tests/integration/sim_drive.sh), nano_node
+# (Nano Lite's node, tests/integration/nano_bus.sh).
 if(CONFIG_AIROXR_TRANSPORT_ZENOH)
     add_subdirectory(apps/pong_linux)
     add_subdirectory(apps/base_controller/linux)
     add_subdirectory(apps/teleop_cli)
+    add_subdirectory(apps/nano_node/linux)
 endif()
 
 if(AIROXR_BUILD_TESTS)

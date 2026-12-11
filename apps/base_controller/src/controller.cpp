@@ -10,6 +10,7 @@
 #include "airoxr/broker.hpp"
 #include "airoxr/cdr.hpp"
 #include "airoxr/msg_containers.hpp"
+#include "arming.hpp"
 
 namespace airoxr::base {
 
@@ -197,42 +198,30 @@ void Controller::handle_cmd(const geometry_msgs::msg::Twist& msg) noexcept {
 }
 
 void Controller::handle_arm(const airoxr_msgs::msg::ArmRequest& msg) noexcept {
-    if (!msg.arm) {
-        ActionRequest req;
-        req.action = "base/disarm";
-        req.target = config_.target;
-        req.action_class = ActionClass::kRead;  // stopping is always allowed
-        req.origin = Origin::kOperator;
-        (void)node_.act(req);
-        const pal::LockGuard lock(mutex_);
-        armed_ = false;
-        stop_locked(false);
-        return;
-    }
-    if (!sensors_ready()) {
+    if (msg.arm && !sensors_ready()) {
         log_event("base/arm", config_.target, "device-not-ready");
         return;
     }
-    std::array<std::uint8_t, 320> token{};
-    const auto len = serialize(msg.confirmation, token.data(), token.size());
-    if (!len) {
-        log_event("base/arm", config_.target, "bad-token:encode");
-        return;
-    }
-    ActionRequest req;
-    req.action = "base/arm";
-    req.target = config_.target;
-    req.action_class = ActionClass::kConfigure;
-    req.origin = Origin::kOperator;
-    req.token = token.data();
-    req.token_len = len.value();
-    const Verdict verdict = node_.act(req);
-    if (verdict.decision == Decision::kAllow) {
-        const pal::LockGuard lock(mutex_);
-        armed_ = true;
-        cmd_linear_ = 0;
-        cmd_angular_ = 0;
-        deadman_stopped_ = true;  // no motion until a command arrives
+    switch (apps::request_arm(node_, msg, config_.target, "base/arm", "base/disarm")) {
+        case apps::ArmOutcome::kDisarmed: {
+            const pal::LockGuard lock(mutex_);
+            armed_ = false;
+            stop_locked(false);
+            break;
+        }
+        case apps::ArmOutcome::kArmed: {
+            const pal::LockGuard lock(mutex_);
+            armed_ = true;
+            cmd_linear_ = 0;
+            cmd_angular_ = 0;
+            deadman_stopped_ = true;  // no motion until a command arrives
+            break;
+        }
+        case apps::ArmOutcome::kBadToken:
+            log_event("base/arm", config_.target, "bad-token:encode");
+            break;
+        case apps::ArmOutcome::kRefused:
+            break;  // the broker logged it
     }
 }
 

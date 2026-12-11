@@ -31,8 +31,17 @@ endforeach()
 
 # apps/base_controller's control logic, with fake devices.
 airoxr_test_target(test_base_controller)
-target_sources(test_base_controller PRIVATE "${PROJECT_SOURCE_DIR}/apps/base_controller/src/controller.cpp")
+target_sources(test_base_controller PRIVATE "${PROJECT_SOURCE_DIR}/apps/base_controller/src/controller.cpp"
+                                            "${PROJECT_SOURCE_DIR}/apps/common/arming.cpp")
+target_include_directories(test_base_controller PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
 add_test(NAME test_base_controller COMMAND test_base_controller)
+
+# apps/nano_node (Nano Lite's node) with a fake LED.
+airoxr_test_target(test_nano_node)
+target_sources(test_nano_node PRIVATE "${PROJECT_SOURCE_DIR}/apps/nano_node/src/nano_node.cpp"
+                                      "${PROJECT_SOURCE_DIR}/apps/common/arming.cpp")
+target_include_directories(test_nano_node PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
+add_test(NAME test_nano_node COMMAND test_nano_node)
 
 # ZenohTransport against a real router. zenohd 1.10.2 (the standalone release
 # zip) is looked for in ~/.cache/airoxr-zenohd; without it the test is skipped.

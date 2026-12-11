@@ -8,6 +8,11 @@
 //   teleop_cli drive V W SECONDS      send /cmd_vel (V m/s, W rad/s) at 10 Hz for SECONDS
 //   teleop_cli fault TEXT             send TEXT on /base/fault (e.g. stall_ms=300)
 //
+// and for apps/nano_node (Nano Lite):
+//   teleop_cli nano-arm TOKEN_HEX     arm (--action nano/arm --target nano)
+//   teleop_cli nano-disarm
+//   teleop_cli led on|off             send /nano/led
+//
 // The router comes from AIROXR_ZENOH_LOCATOR, or the Kconfig default.
 #include <array>
 #include <cstdio>
@@ -19,6 +24,7 @@
 #include "airoxr/zenoh_transport.hpp"
 #include "airoxr_msgs/msg/arm_request.hpp"
 #include "geometry_msgs/msg/twist.hpp"
+#include "std_msgs/msg/bool.hpp"
 #include "std_msgs/msg/string.hpp"
 
 namespace {
@@ -27,7 +33,8 @@ airoxr::ZenohTransport g_transport;
 
 int usage() {
     std::fprintf(stderr,
-                 "usage: teleop_cli arm TOKEN_HEX | disarm | drive V W SECONDS | fault TEXT\n");
+                 "usage: teleop_cli arm TOKEN_HEX | disarm | drive V W SECONDS | fault TEXT\n"
+                 "       teleop_cli nano-arm TOKEN_HEX | nano-disarm | led on|off\n");
     return 2;
 }
 
@@ -78,6 +85,11 @@ int main(int argc, char** argv) {
     const char* cmd = argv[1];
     bool ok = false;
 
+    const bool nano = std::strncmp(cmd, "nano-", 5) == 0;
+    if (nano) {
+        cmd += 5;  // nano-arm, nano-disarm: the same requests on /nano/arm
+    }
+    const char* arm_topic = nano ? "/nano/arm" : "/base/arm";
     if (std::strcmp(cmd, "arm") == 0 && argc == 3) {
         std::array<std::uint8_t, 320> bytes{};
         std::size_t len = 0;
@@ -88,11 +100,19 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "teleop_cli: not a signed confirmation\n");
             return 2;
         }
-        ok = send(node, "/base/arm", req);
+        ok = send(node, arm_topic, req);
     } else if (std::strcmp(cmd, "disarm") == 0 && argc == 2) {
         airoxr_msgs::msg::ArmRequest req{};
         req.arm = false;
-        ok = send(node, "/base/arm", req);
+        ok = send(node, arm_topic, req);
+    } else if (!nano && std::strcmp(cmd, "led") == 0 && argc == 3 &&
+               (std::strcmp(argv[2], "on") == 0 || std::strcmp(argv[2], "off") == 0)) {
+        std_msgs::msg::Bool msg{};
+        msg.data = std::strcmp(argv[2], "on") == 0;
+        ok = send(node, "/nano/led", msg);
+    } else if (nano) {
+        g_transport.close();
+        return usage();
     } else if (std::strcmp(cmd, "fault") == 0 && argc == 3) {
         std_msgs::msg::String msg{};
         ok = airoxr::msg_set(msg.data, argv[2]) && send(node, "/base/fault", msg);

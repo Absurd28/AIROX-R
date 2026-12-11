@@ -166,11 +166,16 @@ jobs:
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh build/edge-host
       - name: Simulated drive (Zephyr base_controller in QEMU)
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh --zephyr build/edge-host
+      - name: Nano Lite's node on the bus (nano-coop build, no threads)
+        run: |
+          cmake --preset nano-coop-host -DPython3_EXECUTABLE="$(command -v python)"
+          AIROXR_PYTHON="$(command -v python)" tests/integration/nano_bus.sh build/nano-coop-host
 
   # Phase 2a check: stock ROS 2 Lyrical tools drive the simulated rover through
-  # the Zephyr base controller and read its IMU, with no bridge.
+  # the Zephyr base controller and read its IMU, with no bridge. Phase 2b: they
+  # also list Nano Lite's node, echo its /diagnostics and turn its LED on.
   ros2-teleop:
-    name: ROS 2 Lyrical teleop (simulated rover)
+    name: ROS 2 Lyrical teleop (simulated rover, Nano Lite)
     runs-on: ubuntu-latest
     env:
       AIROXR_ZEPHYR_REV: v4.5.0
@@ -198,3 +203,7 @@ jobs:
         run: docker pull ros:lyrical-ros-base
       - name: ROS 2 drives the rover and reads /imu
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/ros2_teleop.sh build/edge-host
+      - name: ROS 2 sees Nano Lite's node and turns its LED on
+        run: |
+          cmake --preset nano-coop-host -DPython3_EXECUTABLE="$(command -v python)"
+          AIROXR_PYTHON="$(command -v python)" tests/integration/ros2_nano.sh build/nano-coop-host

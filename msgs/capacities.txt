@@ -1,0 +1,15 @@
+# Storage for unbounded fields when messages use fixed containers (Nano and
+# Space; CONFIG_AIROXR_MSG_FIXED_CONTAINERS). One "<package>/<Name>.<field> <N>"
+# per line; fields not listed get CONFIG_AIROXR_MSG_DEFAULT_CAPACITY. Only the
+# storage changes: the wire format and ROS 2 type hashes stay those of the
+# .msg files. A received value that does not fit fails to decode.
+#
+# /diagnostics from Nano Lite: one status of up to 12 key/value pairs. With
+# the default capacity on every level, the array alone would need tens of KB.
+diagnostic_msgs/DiagnosticArray.status 1
+diagnostic_msgs/DiagnosticStatus.name 32
+diagnostic_msgs/DiagnosticStatus.message 48
+diagnostic_msgs/DiagnosticStatus.hardware_id 24
+diagnostic_msgs/DiagnosticStatus.values 12
+diagnostic_msgs/KeyValue.key 16
+diagnostic_msgs/KeyValue.value 24

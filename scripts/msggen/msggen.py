@@ -16,8 +16,15 @@ string<=N, fixed arrays T[N], sequences T[] and T[<=N], nested message types
 values, ...) is an error, so unsupported input never produces wrong code.
 
 Usage:
-  msggen.py --out-dir DIR FILE.msg...           generate headers
-  msggen.py --out-dir DIR --list-outputs FILE.msg...   print the paths only
+  msggen.py --out-dir DIR [--capacities FILE] FILE.msg...   generate headers
+  msggen.py --out-dir DIR --list-outputs FILE.msg...        print the paths only
+
+--capacities names a file of "<package>/<Name>.<field> <N>" lines (# starts a
+comment). Each sets the capacity of one unbounded field (a string, or a
+sequence) when messages use fixed containers; otherwise fields of that kind
+get CONFIG_AIROXR_MSG_DEFAULT_CAPACITY. Only the storage changes: the wire
+format, the bounds checked on decode and the type hashes stay those of the
+.msg file, so ROS 2 sees the same type.
 """
 from __future__ import annotations
 
@@ -84,6 +91,7 @@ class Type:
     string_bound: int = 0      # string<=N (0: unbounded)
     array: str = ""            # "", "fixed", "seq"
     array_size: int = 0        # N for fixed arrays, bound for sequences (0: unbounded)
+    capacity: int = 0          # storage for an unbounded string or sequence (0: default)
 
     @property
     def is_primitive(self) -> bool:
@@ -265,21 +273,53 @@ def cpp_name(full: str) -> str:
     return f"::{pkg}::msg::{name}"
 
 
-def element_cpp(t: Type) -> str:
+def element_cpp(t: Type, capacity: int = 0) -> str:
     if t.is_primitive:
         return PRIMITIVES[t.base][0]
     if t.is_string:
+        if capacity:
+            return f"::airoxr::msg_string<{t.string_bound}, {capacity}>"
         return f"::airoxr::msg_string<{t.string_bound}>"
     return cpp_name(t.base)
 
 
 def field_cpp(t: Type) -> str:
-    elem = element_cpp(t)
     if t.array == "fixed":
-        return f"std::array<{elem}, {t.array_size}>"
+        return f"std::array<{element_cpp(t)}, {t.array_size}>"
     if t.array == "seq":
-        return f"::airoxr::msg_vector<{elem}, {t.array_size}>"
-    return elem
+        if t.capacity:
+            return f"::airoxr::msg_vector<{element_cpp(t)}, {t.array_size}, {t.capacity}>"
+        return f"::airoxr::msg_vector<{element_cpp(t)}, {t.array_size}>"
+    return element_cpp(t, t.capacity)
+
+
+def apply_capacities(msgs: list[Message], path: Path) -> None:
+    """Set Type.capacity from a capacities file (see the module docstring).
+
+    Lines for messages not in msgs are ignored (callers generate subsets); a
+    line naming a missing field, or a field that is not unbounded, is an error.
+    """
+    by_name = {m.full_name: m for m in msgs}
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        where = f"{path}:{number}"
+        parts = line.split()
+        if len(parts) != 2 or "." not in parts[0] or not parts[1].isdigit() or int(parts[1]) == 0:
+            raise MsgError(f"{where}: expected '<package>/<Name>.<field> <N>' with N > 0")
+        msg_name, field_name = parts[0].rsplit(".", 1)
+        if msg_name not in by_name:
+            continue
+        match = [f for f in by_name[msg_name].fields if f.name == field_name]
+        if not match:
+            raise MsgError(f"{where}: {msg_name} has no field {field_name}")
+        t = match[0].type
+        unbounded = (t.array == "seq" and t.array_size == 0) or (
+            t.array == "" and t.is_string and t.string_bound == 0)
+        if not unbounded:
+            raise MsgError(f"{where}: {msg_name}.{field_name} is not an unbounded string or sequence")
+        t.capacity = int(parts[1])
 
 
 def encode_element(t: Type, expr: str) -> str:
@@ -514,6 +554,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--list-outputs", action="store_true", help="print output paths, write nothing")
+    ap.add_argument("--capacities", type=Path, help="capacities of unbounded fields (see above)")
     ap.add_argument("msg_files", nargs="+", type=Path)
     args = ap.parse_args(argv)
     try:
@@ -523,6 +564,8 @@ def main(argv: list[str] | None = None) -> int:
         if dupes:
             raise MsgError(f"defined more than once: {', '.join(sorted(dupes))}")
         check_dependencies(msgs)
+        if args.capacities is not None:
+            apply_capacities(msgs, args.capacities)
         by_name = {m.full_name: m for m in msgs}
     except MsgError as e:
         print(f"msggen: error: {e}", file=sys.stderr)
