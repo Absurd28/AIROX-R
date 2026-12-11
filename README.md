@@ -12,12 +12,13 @@ It follows the ideas of [AIRUX](https://github.com/Absurd28/AIRUX_OS): an
 assistant that confirms before risky actions, does not act on things that
 are not there, and checks the result before saying it is done.
 
-> **Status: Phase 1 (two tiers, in simulation).** Core has a node API,
-> a Zenoh transport that ROS 2 (`rmw_zenoh`) understands, a permission broker
-> with signed confirmation tokens, a hash-chained action log and a task
-> watchdog. A Zephyr node on an emulated Cortex-M3 (QEMU) and a Linux node
-> exchange typed messages, and a stock ROS 2 node receives the Zephyr node's
-> topic. Nothing here has run on a real robot or board yet, and it is not
+> **Status: Phase 2a (device layer and a simulated robot).** Core has a
+> node API, a Zenoh transport that ROS 2 (`rmw_zenoh`) understands, a
+> permission broker with signed confirmation tokens, a hash-chained action
+> log, a task watchdog, and a device layer over Zephyr's and Linux's own
+> driver frameworks. A base controller drives a simulated rover (MuJoCo) from
+> Linux or from an emulated Cortex-M3 (QEMU), and stock ROS 2 tools drive it
+> too. Nothing here has run on a real robot or board yet, and it is not
 > certified for any safety use.
 
 ## Variants
@@ -131,6 +132,38 @@ needed. Why not `native_sim` is in
 [decision 4](docs/decisions/0004-simulation-first.md). The ROS 2 check needs
 Docker and pulls `ros:lyrical-ros-base` (about 1 GB). Both run in CI.
 
+## Devices and the simulated robot
+
+`airoxr/hal.hpp` is the device layer: GPIO, PWM, I2C, SPI, UART, encoders and
+IMUs. Each backend wraps the kernel's own driver framework:
+
+- Zephyr: devicetree specs and the sensor API
+- Linux: GPIO character devices, sysfs PWM, `i2c-dev`, spidev, termios, the
+  counter subsystem and IIO
+- the simulator: Zenoh keys
+
+A `hal::Registry` hands devices to nodes by name. A missing or not-ready
+device is an error, never a guess.
+
+The simulator is MuJoCo 4.1. `sim/airoxr_sim.py` runs `sim/models/rover.xml`, a
+differential-drive rover, in real time and serves its motors, encoders and
+IMU over Zenoh. `apps/base_controller` is its motor and sensor node:
+
+- `/cmd_vel` goes through the broker
+- arming needs a signed token
+- a deadman, the watchdog and lost sensors stop it
+- it publishes `/imu` and `/joint_states`
+
+```sh
+pip install -r requirements-sim.txt                 # mujoco, eclipse-zenoh, pytest
+tests/integration/sim_drive.sh                      # drive checks, Linux base_controller
+tests/integration/sim_drive.sh --zephyr             # the same, base_controller on a Cortex-M3 in QEMU
+tests/integration/ros2_teleop.sh                    # ROS 2 Lyrical (Docker) drives it and reads /imu
+```
+
+The checks measure the rover against MuJoCo's ground truth. See
+[decision 5](docs/decisions/0005-device-layer-and-mujoco.md).
+
 ## Lint
 
 ```sh
@@ -145,8 +178,9 @@ The rules are in [docs/coding-guideline.md](docs/coding-guideline.md).
 | Path | What it holds |
 | --- | --- |
 | `Kconfig`, `Kconfig.airoxr`, `configs/` | Feature options and one defconfig per variant |
-| `core/` | Core: node API, transports, broker, signed tokens, action log, watchdog, CDR, platform layer |
-| `apps/` | `ping_zephyr` (Zephyr) and `pong_linux` (Linux), used by the two-tier check |
+| `core/` | Core: node API, transports, broker, signed tokens, action log, watchdog, CDR, device layer, platform layer |
+| `apps/` | `base_controller` (Linux and Zephyr) and `teleop_cli`; `ping_zephyr` and `pong_linux` for the two-tier check |
+| `sim/` | MuJoCo rover model, the simulator served over Zenoh, and its tests |
 | `msgs/` | Message definitions in ROS 2 `.msg` syntax |
 | `tests/` | Unit tests (CTest on the host, ztest on Zephyr), rosbags cross-checks, `integration/` checks |
 | `zephyr/` | Zephyr module files |

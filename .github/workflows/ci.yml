@@ -131,3 +131,68 @@ jobs:
         run: docker pull ros:lyrical-ros-base
       - name: ROS 2 receives /chatter from Zephyr
         run: tests/integration/ros2_interop.sh
+
+  # Phase 2a check: drive the MuJoCo rover through base_controller (the Linux
+  # build, then the Zephyr build in QEMU), checked against ground truth.
+  sim:
+    name: sim (MuJoCo rover, base_controller on Linux and Zephyr)
+    runs-on: ubuntu-latest
+    env:
+      AIROXR_ZEPHYR_REV: v4.5.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Cache Zephyr workspace and SDK
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/airoxr-zephyr
+            ~/zephyr-sdk-*
+          key: zephyr-${{ env.AIROXR_ZEPHYR_REV }}-${{ hashFiles('scripts/zephyr-setup.sh') }}
+      - name: Set up the simulator, Zephyr (with zenoh-pico) and zenohd
+        run: |
+          python -m pip install -r requirements-dev.txt -r requirements-sim.txt
+          scripts/zephyr-setup.sh --sdk
+          scripts/get-zenohd.sh
+      - name: Build the Linux side
+        run: |
+          cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build --preset edge-host --target base_controller teleop_cli
+      - name: Simulated drive (Linux base_controller)
+        run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh build/edge-host
+      - name: Simulated drive (Zephyr base_controller in QEMU)
+        run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh --zephyr build/edge-host
+
+  # Phase 2a check: stock ROS 2 Lyrical tools drive the simulated rover through
+  # the Zephyr base controller and read its IMU, with no bridge.
+  ros2-teleop:
+    name: ROS 2 Lyrical teleop (simulated rover)
+    runs-on: ubuntu-latest
+    env:
+      AIROXR_ZEPHYR_REV: v4.5.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Cache Zephyr workspace and SDK
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/airoxr-zephyr
+            ~/zephyr-sdk-*
+          key: zephyr-${{ env.AIROXR_ZEPHYR_REV }}-${{ hashFiles('scripts/zephyr-setup.sh') }}
+      - name: Set up the simulator and Zephyr (with zenoh-pico)
+        run: |
+          python -m pip install -r requirements-dev.txt -r requirements-sim.txt
+          scripts/zephyr-setup.sh --sdk
+      - name: Build teleop_cli
+        run: |
+          cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build --preset edge-host --target teleop_cli
+      - name: Pull ros:lyrical-ros-base
+        run: docker pull ros:lyrical-ros-base
+      - name: ROS 2 drives the rover and reads /imu
+        run: AIROXR_PYTHON="$(command -v python)" tests/integration/ros2_teleop.sh build/edge-host
