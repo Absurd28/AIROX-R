@@ -6,7 +6,10 @@ rmw_zenoh puts the type hash in every key, so a wrong hash means stock ROS 2
 nodes never see our messages. For every .msg file in msgs/ and tests/msgs/:
   1. msggen's hash equals rosbags' hash_rihs01 (an independent implementation);
   2. the generated header carries that hash (when --gen-dir is given).
-And std_msgs/String's hash equals the value ROS 2 itself publishes.
+And std_msgs/String's hash equals the value ROS 2 itself publishes, and every
+message in a standard ROS 2 package (std_msgs, geometry_msgs, sensor_msgs,
+builtin_interfaces) hashes the same as ROS 2 Lyrical's own definition in
+rosbags' type store, so ours cannot drift from the real one.
 
   check_type_hashes.py [--gen-dir BUILD/tests/generated]
 """
@@ -56,6 +59,23 @@ def main() -> int:
                 print(f"{header}: does not carry {ours}", file=sys.stderr)
                 bad += 1
     print(f"type hashes: {len(msgs) - bad}/{len(msgs)} match rosbags")
+
+    lyrical = get_typestore(Stores.ROS2_LYRICAL)
+    standard = ("builtin_interfaces/", "std_msgs/", "geometry_msgs/", "sensor_msgs/")
+    checked = 0
+    for m in msgs:
+        if not m.full_name.startswith(standard):
+            continue
+        name = msggen.ros_type_name(m.full_name)
+        if name not in lyrical.fielddefs:
+            print(f"{name}: not in ROS 2 Lyrical", file=sys.stderr)
+            bad += 1
+            continue
+        if msggen.type_hash(m, by_name) != lyrical.hash_rihs01(name):
+            print(f"{name}: differs from ROS 2 Lyrical's definition", file=sys.stderr)
+            bad += 1
+        checked += 1
+    print(f"standard types: {checked} checked against ROS 2 Lyrical")
 
     string = by_name.get("std_msgs/String")
     if string is None or msggen.type_hash(string, by_name) != ROS2_STRING_HASH:

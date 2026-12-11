@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Helper for tests/check_cdr_against_rosbags.py (host only).
 //
-//   msg_golden encode <all_types|action_record>      print the sample as hex CDR
-//   msg_golden check  <all_types|action_record> HEX  decode HEX; exit 0 if it
-//                                                    equals the sample
+//   msg_golden encode KEY       print the sample as hex CDR
+//   msg_golden check  KEY HEX   decode HEX; exit 0 if it equals the sample
+//
+// KEY: all_types, action_record, imu, joint_state or twist.
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -73,25 +74,45 @@ int check(const char* hex) {
     return 0;
 }
 
+template <typename Msg>
+int run(bool is_encode, const char* hex) {
+    return is_encode ? encode<Msg>() : check<Msg>(hex);
+}
+
+int usage() {
+    std::fprintf(stderr,
+                 "usage: msg_golden encode|check "
+                 "all_types|action_record|imu|joint_state|twist [HEX]\n");
+    return 2;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: msg_golden encode|check all_types|action_record [HEX]\n");
-        return 2;
+        return usage();
     }
     const bool is_encode = std::strcmp(argv[1], "encode") == 0;
     const bool is_check = std::strcmp(argv[1], "check") == 0 && argc == 4;
-    const bool all_types = std::strcmp(argv[2], "all_types") == 0;
-    const bool action_record = std::strcmp(argv[2], "action_record") == 0;
-    if ((!is_encode && !is_check) || (!all_types && !action_record)) {
-        std::fprintf(stderr, "usage: msg_golden encode|check all_types|action_record [HEX]\n");
-        return 2;
+    if (!is_encode && !is_check) {
+        return usage();
     }
-    if (is_encode) {
-        return all_types ? encode<airoxr_test_msgs::msg::AllTypes>()
-                         : encode<airoxr_msgs::msg::ActionRecord>();
+    const char* key = argv[2];
+    const char* hex = is_check ? argv[3] : nullptr;
+    if (std::strcmp(key, "all_types") == 0) {
+        return run<airoxr_test_msgs::msg::AllTypes>(is_encode, hex);
     }
-    return all_types ? check<airoxr_test_msgs::msg::AllTypes>(argv[3])
-                     : check<airoxr_msgs::msg::ActionRecord>(argv[3]);
+    if (std::strcmp(key, "action_record") == 0) {
+        return run<airoxr_msgs::msg::ActionRecord>(is_encode, hex);
+    }
+    if (std::strcmp(key, "imu") == 0) {
+        return run<sensor_msgs::msg::Imu>(is_encode, hex);
+    }
+    if (std::strcmp(key, "joint_state") == 0) {
+        return run<sensor_msgs::msg::JointState>(is_encode, hex);
+    }
+    if (std::strcmp(key, "twist") == 0) {
+        return run<geometry_msgs::msg::Twist>(is_encode, hex);
+    }
+    return usage();
 }

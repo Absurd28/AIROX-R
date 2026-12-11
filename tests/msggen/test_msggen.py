@@ -77,7 +77,6 @@ class ParseTests(unittest.TestCase):
         self.bad("uint8 C=256\nint32 a\n", "does not fit")
         self.bad("int32<=3 a\n", "only string")
         self.bad("int32[0] a\n", "positive")
-        self.bad("Header h\n", "std_msgs")
         self.bad("# nothing\n", "without fields")
 
     def test_snake_case(self) -> None:

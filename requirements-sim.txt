@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# The MuJoCo simulator (sim/) and its tests.
+mujoco==4.1.0
+eclipse-zenoh==1.10.2
+pytest==9.2.0

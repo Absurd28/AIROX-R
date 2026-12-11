@@ -24,7 +24,7 @@ endfunction()
 foreach(name IN ITEMS test_result test_action test_variant test_cdr test_msgs
                      test_crypto test_token test_action_log test_broker
                      test_pal test_watchdog test_ros2_keys test_node
-                     test_hal test_hal_linux)
+                     test_hal test_hal_linux test_hal_sim)
     airoxr_test_target(${name})
     add_test(NAME ${name} COMMAND ${name})
 endforeach()
@@ -38,7 +38,21 @@ if(CONFIG_AIROXR_TRANSPORT_ZENOH)
     add_test(NAME test_zenoh
         COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/with_zenohd.sh" "${AIROXR_ZENOHD}" $<TARGET_FILE:test_zenoh>)
     set_tests_properties(test_zenoh PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+
+    # The sim device backend against the MuJoCo simulator, through the router.
+    # Skipped when Python lacks requirements-sim.txt.
+    airoxr_test_target(sim_link)
+    add_test(NAME sim_link
+        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/with_zenohd.sh" "${AIROXR_ZENOHD}"
+                bash "${CMAKE_CURRENT_SOURCE_DIR}/with_sim.sh" "${Python3_EXECUTABLE}" rover
+                $<TARGET_FILE:sim_link> rover)
+    set_tests_properties(sim_link PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
 endif()
+
+# The simulator's own tests (physics and CDR; no network).
+add_test(NAME sim_unit
+    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/run_sim_unit.sh" "${Python3_EXECUTABLE}")
+set_tests_properties(sim_unit PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 
 # Expected name comes from the defconfig's file name (edge_defconfig -> "edge"),
 # independently of what Kconfig produced, so the test catches a mismatch.

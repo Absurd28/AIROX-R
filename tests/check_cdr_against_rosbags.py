@@ -36,6 +36,40 @@ def make_store():
     return store
 
 
+def lyrical_samples():
+    """Standard ROS 2 types, built from ROS 2 Lyrical's own definitions."""
+    store = get_typestore(Stores.ROS2_LYRICAL)
+    T = store.types
+    Time = T["builtin_interfaces/msg/Time"]
+    Header = T["std_msgs/msg/Header"]
+    Vector3 = T["geometry_msgs/msg/Vector3"]
+    Quaternion = T["geometry_msgs/msg/Quaternion"]
+    cov = np.zeros(9, dtype=np.float64)
+    imu = T["sensor_msgs/msg/Imu"](
+        header=Header(stamp=Time(sec=12, nanosec=500000000), frame_id="imu_link"),
+        orientation=Quaternion(x=0.0, y=0.0, z=0.0, w=1.0),
+        orientation_covariance=np.array([-1.0] + [0.0] * 8, dtype=np.float64),
+        angular_velocity=Vector3(x=0.25, y=-0.5, z=1.0),
+        angular_velocity_covariance=cov,
+        linear_acceleration=Vector3(x=0.0, y=0.125, z=9.75),
+        linear_acceleration_covariance=np.array([0.5] * 9, dtype=np.float64),
+    )
+    joint_state = T["sensor_msgs/msg/JointState"](
+        header=Header(stamp=Time(sec=3, nanosec=7), frame_id=""),
+        name=["left_wheel", "right_wheel"],
+        position=np.array([1.5, -2.25], dtype=np.float64),
+        velocity=np.array([0.5, 0.5], dtype=np.float64),
+        effort=np.array([], dtype=np.float64),
+    )
+    twist = T["geometry_msgs/msg/Twist"](
+        linear=Vector3(x=0.3, y=0.0, z=0.0), angular=Vector3(x=0.0, y=0.0, z=-1.5))
+    return store, {
+        "imu": (imu, "sensor_msgs/msg/Imu"),
+        "joint_state": (joint_state, "sensor_msgs/msg/JointState"),
+        "twist": (twist, "geometry_msgs/msg/Twist"),
+    }
+
+
 def samples(store, mutate: bool):
     T = store.types
     Time = T["builtin_interfaces/msg/Time"]
@@ -84,8 +118,12 @@ def main() -> int:
     args = ap.parse_args()
 
     store = make_store()
+    lyrical, standard = lyrical_samples()
+    cases = [(store, key, msg, typename)
+             for key, (msg, typename) in samples(store, args.mutate).items()]
+    cases += [(lyrical, key, msg, typename) for key, (msg, typename) in standard.items()]
     failed = False
-    for key, (msg, typename) in samples(store, args.mutate).items():
+    for store, key, msg, typename in cases:
         reference = bytes(store.serialize_cdr(msg, typename, little_endian=True)).hex()
         enc = run(args.golden, "encode", key)
         ours = enc.stdout.strip()

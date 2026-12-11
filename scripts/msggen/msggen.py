@@ -139,7 +139,8 @@ def parse_type(text: str, package: str, where: str) -> Type:
     if base in ("wstring",):
         raise MsgError(f"{where}: '{base}' is not supported")
     if base == "Header":
-        raise MsgError(f"{where}: 'Header' needs std_msgs, which is not available; use a stamp field")
+        # ROS shorthand: a bare Header is std_msgs/Header in any package.
+        base = "std_msgs/Header"
     if m.group("sbound") is not None and base != "string":
         raise MsgError(f"{where}: only string can have a <=N bound")
     t = Type(base=base)

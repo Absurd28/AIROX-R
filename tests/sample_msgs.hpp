@@ -10,6 +10,9 @@
 #include "airoxr/msg_containers.hpp"
 #include "airoxr_msgs/msg/action_record.hpp"
 #include "airoxr_test_msgs/msg/all_types.hpp"
+#include "geometry_msgs/msg/twist.hpp"
+#include "sensor_msgs/msg/imu.hpp"
+#include "sensor_msgs/msg/joint_state.hpp"
 
 namespace airoxr::test {
 
@@ -89,6 +92,57 @@ inline bool fill_sample(airoxr_msgs::msg::ActionRecord& m) {
         m.hash[i] = static_cast<std::uint8_t>(255U - i);
     }
     return ok;
+}
+
+// Standard ROS 2 types (check_cdr_against_rosbags.py builds these from ROS 2
+// Lyrical's own definitions).
+inline bool fill_sample(sensor_msgs::msg::Imu& m) {
+    bool ok = true;
+    m.header.stamp.sec = 12;
+    m.header.stamp.nanosec = 500000000U;
+    ok = msg_set(m.header.frame_id, "imu_link") && ok;
+    m.orientation.x = 0.0;
+    m.orientation.y = 0.0;
+    m.orientation.z = 0.0;
+    m.orientation.w = 1.0;
+    for (std::size_t i = 0; i < 9; ++i) {
+        m.orientation_covariance[i] = (i == 0) ? -1.0 : 0.0;
+        m.angular_velocity_covariance[i] = 0.0;
+        m.linear_acceleration_covariance[i] = 0.5;
+    }
+    m.angular_velocity.x = 0.25;
+    m.angular_velocity.y = -0.5;
+    m.angular_velocity.z = 1.0;
+    m.linear_acceleration.x = 0.0;
+    m.linear_acceleration.y = 0.125;
+    m.linear_acceleration.z = 9.75;
+    return ok;
+}
+
+inline bool fill_sample(sensor_msgs::msg::JointState& m) {
+    bool ok = true;
+    m.header.stamp.sec = 3;
+    m.header.stamp.nanosec = 7U;
+    ok = msg_set(m.header.frame_id, "") && ok;
+    ok = msg_resize(m.name, m.name.size() + 1) &&
+         msg_set(m.name[m.name.size() - 1], "left_wheel") && ok;
+    ok = msg_resize(m.name, m.name.size() + 1) &&
+         msg_set(m.name[m.name.size() - 1], "right_wheel") && ok;
+    ok = msg_push(m.position, 1.5) && ok;
+    ok = msg_push(m.position, -2.25) && ok;
+    ok = msg_push(m.velocity, 0.5) && ok;
+    ok = msg_push(m.velocity, 0.5) && ok;
+    return ok;
+}
+
+inline bool fill_sample(geometry_msgs::msg::Twist& m) {
+    m.linear.x = 0.3;
+    m.linear.y = 0.0;
+    m.linear.z = 0.0;
+    m.angular.x = 0.0;
+    m.angular.y = 0.0;
+    m.angular.z = -1.5;
+    return true;
 }
 
 }  // namespace airoxr::test

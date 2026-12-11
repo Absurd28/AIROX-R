@@ -62,6 +62,7 @@ add_library(airoxr_core
     core/src/cdr.cpp
     core/src/crypto.cpp
     core/src/hal.cpp
+    core/src/hal_sim.cpp
     core/src/token.cpp
     core/src/variant.cpp
     core/src/node.cpp

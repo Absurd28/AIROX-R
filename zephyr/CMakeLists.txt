@@ -22,6 +22,7 @@ if(CONFIG_AIROXR)
         "${AIROXR_ROOT}/core/src/cdr.cpp"
         "${AIROXR_ROOT}/core/src/crypto.cpp"
         "${AIROXR_ROOT}/core/src/hal.cpp"
+        "${AIROXR_ROOT}/core/src/hal_sim.cpp"
         "${AIROXR_ROOT}/core/src/token.cpp"
         "${AIROXR_ROOT}/core/src/variant.cpp"
         "${AIROXR_ROOT}/core/src/node.cpp"

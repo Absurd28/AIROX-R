@@ -18,6 +18,7 @@ int airoxr_run_watchdog();
 int airoxr_run_ros2_keys();
 int airoxr_run_node();
 int airoxr_run_hal();
+int airoxr_run_hal_sim();
 
 #define AIROXR_ZTEST(name)                                                        \
     ZTEST(airoxr_core, test_##name) {                                             \
@@ -39,5 +40,6 @@ AIROXR_ZTEST(watchdog)
 AIROXR_ZTEST(ros2_keys)
 AIROXR_ZTEST(node)
 AIROXR_ZTEST(hal)
+AIROXR_ZTEST(hal_sim)
 
 ZTEST_SUITE(airoxr_core, NULL, NULL, NULL, NULL, NULL);

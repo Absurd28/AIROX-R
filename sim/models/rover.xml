@@ -1,0 +1,62 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+  AIROX-R reference rover: a differential-drive base with two driven wheels,
+  a rear caster ball and an IMU at the base centre. Each wheel has a DC motor
+  driven by an H-bridge (two PWM inputs: forward and reverse), modelled as
+  torque = stall_torque * duty - stall_torque / no_load_speed * wheel_speed,
+  so a constant duty settles at a speed that depends on the load, as a real
+  motor does. Units: SI (m, kg, s, rad).
+
+  Wheel radius 0.05 m, track (wheel separation) 0.30 m. Positive rotation of
+  either wheel about its +y axis drives the rover forward (+x).
+-->
+<mujoco model="airoxr_rover">
+  <compiler angle="radian"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+
+  <default>
+    <geom contype="1" conaffinity="1" friction="1 0.005 0.0001"/>
+  </default>
+
+  <worldbody>
+    <light pos="0 0 3" dir="0 0 -1"/>
+    <geom name="floor" type="plane" size="20 20 0.1"/>
+
+    <body name="base" pos="0 0 0.06">
+      <freejoint name="base_free"/>
+      <geom name="chassis" type="box" size="0.15 0.12 0.03" mass="1.6"/>
+      <site name="imu" pos="0 0 0"/>
+      <!-- Caster: a nearly frictionless ball under the rear of the chassis.
+           priority 1: MuJoCo otherwise uses the larger of the two friction
+           values in a contact (the floor's), and the ball would drag. -->
+      <geom name="caster" type="sphere" size="0.025" pos="-0.12 0 -0.035" mass="0.05"
+            friction="0.001 0.0001 0.0001" priority="1"/>
+
+      <body name="left_wheel" pos="0.05 0.15 -0.01">
+        <joint name="left_wheel" type="hinge" axis="0 1 0" damping="0.0005"/>
+        <geom name="left_tyre" type="cylinder" size="0.05 0.015" zaxis="0 1 0" mass="0.2"
+              friction="1.2 0.005 0.0001"/>
+      </body>
+      <body name="right_wheel" pos="0.05 -0.15 -0.01">
+        <joint name="right_wheel" type="hinge" axis="0 1 0" damping="0.0005"/>
+        <geom name="right_tyre" type="cylinder" size="0.05 0.015" zaxis="0 1 0" mass="0.2"
+              friction="1.2 0.005 0.0001"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <!-- DC motors: stall torque 0.5 N*m, no-load speed 20 rad/s (1 m/s at the rim). -->
+  <actuator>
+    <general name="left_motor" joint="left_wheel" ctrllimited="true" ctrlrange="-1 1"
+             gaintype="fixed" gainprm="0.5" biastype="affine" biasprm="0 0 -0.025"/>
+    <general name="right_motor" joint="right_wheel" ctrllimited="true" ctrlrange="-1 1"
+             gaintype="fixed" gainprm="0.5" biastype="affine" biasprm="0 0 -0.025"/>
+  </actuator>
+
+  <sensor>
+    <accelerometer name="accel" site="imu"/>
+    <gyro name="gyro" site="imu"/>
+    <jointpos name="left_wheel_pos" joint="left_wheel"/>
+    <jointpos name="right_wheel_pos" joint="right_wheel"/>
+  </sensor>
+</mujoco>
