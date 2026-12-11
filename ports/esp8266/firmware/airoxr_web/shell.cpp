@@ -23,6 +23,9 @@ void help() {
           "  relay <url>     set the relay URL (wss://...), or 'relay off'\n"
           "  key             show this board's public key for the relay\n"
           "  sign <hex>      sign a 32-byte relay challenge (test)\n"
+          "  bus             the AIROX-R bus: state, router, node, counters\n"
+          "  bus <locator>   set the Zenoh router (tcp/<IPv4>:7447), or 'bus off'\n"
+          "  bus key <hex>   set the operator's Ed25519 public key (64 hex digits)\n"
           "  setup           start the Wi-Fi setup access point, or show its password\n"
           "  drop            drop Wi-Fi for 5 s (recovery test)\n"
           "  reboot          restart the board\n"));
@@ -60,6 +63,51 @@ void cmd_key() {
     Serial.println();
 }
 
+bool parse_hex(const char* hex, uint8_t* out, size_t n) {
+    if (strlen(hex) != 2 * n) {
+        return false;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        if (!isxdigit(static_cast<unsigned char>(hex[2 * i])) ||
+            !isxdigit(static_cast<unsigned char>(hex[2 * i + 1]))) {
+            return false;
+        }
+        char h[3] = {hex[2 * i], hex[2 * i + 1], '\0'};
+        out[i] = static_cast<uint8_t>(strtoul(h, nullptr, 16));
+    }
+    return true;
+}
+
+void cmd_bus(char* arg) {
+    BusConfig& b = bus_config();
+    if (arg == nullptr || *arg == '\0') {
+        bus_print_status(Serial);
+        return;
+    }
+    if (strncmp(arg, "key ", 4) == 0) {
+        const char* hex = arg + 4;
+        if (strcmp(hex, "off") == 0) {
+            b.key_valid = 0;
+            memset(b.operator_key, 0, sizeof b.operator_key);
+        } else if (parse_hex(hex, b.operator_key, sizeof b.operator_key)) {
+            b.key_valid = 1;
+        } else {
+            Serial.println(F("bus key: give 64 hex digits (airoxr-token.py keygen), or 'off'"));
+            return;
+        }
+    } else if (strcmp(arg, "off") == 0) {
+        b.locator[0] = '\0';
+    } else if (strncmp(arg, "tcp/", 4) == 0 && strlen(arg) < sizeof b.locator &&
+               strchr(arg + 4, ':') != nullptr) {
+        strcpy(b.locator, arg);
+    } else {
+        Serial.println(
+            F("bus: give tcp/<IPv4>:<port> (under 48 characters), 'off' or 'key <hex>'"));
+        return;
+    }
+    Serial.println(bus_config_save() ? F("saved; restart to apply") : F("save FAILED"));
+}
+
 void run(char* line) {
     char* arg = strchr(line, ' ');
     if (arg != nullptr) {
@@ -92,6 +140,10 @@ void run(char* line) {
         }
         strcpy(config().host, arg);
         Serial.println(config_save() ? F("saved; restart to apply") : F("save FAILED"));
+#ifdef AIROXR_NANO_BUS
+    } else if (strcmp(line, "relay") == 0) {
+        Serial.println(F("relay: not in the bus build; flash the web build for the relay"));
+#else
     } else if (strcmp(line, "relay") == 0 && arg != nullptr && *arg != '\0') {
         if (strcmp(arg, "off") == 0) {
             config().relay_url[0] = '\0';
@@ -103,6 +155,7 @@ void run(char* line) {
         }
         Serial.println(config_save() ? F("saved; the relay client picks it up now")
                                      : F("save FAILED"));
+#endif
     } else if (strcmp(line, "key") == 0) {
         cmd_key();
     } else if (strcmp(line, "sign") == 0 && arg != nullptr && strlen(arg) == 64) {
@@ -125,6 +178,8 @@ void run(char* line) {
             Serial.printf("%02x", b);
         }
         Serial.println();
+    } else if (strcmp(line, "bus") == 0) {
+        cmd_bus(arg);
     } else if (strcmp(line, "setup") == 0) {
         enter_setup_mode("asked on the serial shell");
     } else if (strcmp(line, "drop") == 0) {

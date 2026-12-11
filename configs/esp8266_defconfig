@@ -1,0 +1,13 @@
+# AIROX-R Nano Lite on the ESP8266 (ports/esp8266): no threads, the Nano
+# variant, Zenoh over TCP. configs/nano_coop_defconfig is the same build for
+# the host, where CI tests it. ports/esp8266/scripts/build.sh generates the
+# firmware's config.h from this file.
+CONFIG_AIROXR_VARIANT_NANO=y
+CONFIG_AIROXR_PAL_COOPERATIVE=y
+CONFIG_AIROXR_TRANSPORT_ZENOH=y
+CONFIG_AIROXR_TRANSPORT_MTU=512
+CONFIG_AIROXR_ACTION_LOG_ENTRIES=8
+CONFIG_AIROXR_WATCHDOG_TASKS=4
+CONFIG_AIROXR_MSG_DEFAULT_CAPACITY=16
+# The board has one device, the LED.
+CONFIG_AIROXR_HAL_MAX_DEVICES=4

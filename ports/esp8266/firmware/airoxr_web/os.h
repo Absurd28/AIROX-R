@@ -8,7 +8,14 @@
 
 #include "sched.hpp"
 
-#define AIROXR_WEB_VERSION "0.1.1"
+#define AIROXR_WEB_VERSION "0.2.0"
+// Two builds from one source: "web" (LAN site and the public relay) and "bus"
+// (LAN site and the AIROX-R bus; scripts/build.sh --bus). See decision 0006.
+#ifdef AIROXR_NANO_BUS
+#define AIROXR_WEB_BUILD "bus"
+#else
+#define AIROXR_WEB_BUILD "web"
+#endif
 
 namespace os {
 
@@ -41,6 +48,15 @@ struct Config {
 bool config_load();  ///< false: defaults were set (blank or corrupt sector)
 bool config_save();
 Config& config();
+/// The bus settings: a second record in the same sector, so boards that
+/// already have a Config keep it unchanged.
+struct BusConfig {
+    char locator[48];  ///< "tcp/<IPv4>:7447", empty = bus off
+    uint8_t key_valid;
+    uint8_t operator_key[32];  ///< Ed25519 public key that signs arming tokens
+};
+BusConfig& bus_config();
+bool bus_config_save();
 
 // ---- site (site.cpp) ---------------------------------------------------------
 // Files under /site on LittleFS. Each text file also has a .gz twin.
@@ -76,6 +92,12 @@ bool key_sign(const uint8_t* msg, size_t n, uint8_t sig[64]);  ///< raw r||s ove
 void relay_task(void*);  ///< every pass: connect, authenticate, serve the relay
 const char* relay_state();
 uint32_t relay_connects();
+
+// ---- bus (bus.cpp) --------------------------------------------------------------
+void bus_task(void*);  ///< every pass: open the Zenoh session, run Core's tasks
+const char* bus_state();
+uint32_t bus_published();  ///< /diagnostics messages sent
+void bus_print_status(Print& out);
 
 // ---- shell (shell.cpp) -------------------------------------------------------
 void shell_task(void*);

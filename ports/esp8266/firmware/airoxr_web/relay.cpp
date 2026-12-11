@@ -7,6 +7,10 @@
 // States: off -> wait for Wi-Fi -> wait for the clock (NTP, needed to check
 // certificates) -> connect -> HTTP upgrade -> authenticate -> ready.
 // Any failure closes the connection and retries with backoff (1 s .. 60 s).
+//
+// Only in the web build: the bus build (scripts/build.sh --bus) leaves the
+// relay out, because the ESP8266 has not the RAM for both (decision 0006).
+#ifndef AIROXR_NANO_BUS
 #include <CertStoreBearSSL.h>
 #include <LittleFS.h>
 #include <WiFiClientSecureBearSSL.h>
@@ -492,3 +496,19 @@ void relay_task(void*) {
 }
 
 }  // namespace os
+
+#else  // AIROXR_NANO_BUS: no relay in the bus build
+
+#include "os.h"
+
+namespace os {
+const char* relay_state() {
+    return "not in this build";
+}
+uint32_t relay_connects() {
+    return 0;
+}
+void relay_task(void*) {}
+}  // namespace os
+
+#endif  // AIROXR_NANO_BUS

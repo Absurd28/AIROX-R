@@ -53,6 +53,33 @@ jobs:
       - name: clang-format and clang-tidy
         run: scripts/lint.sh build/edge-host build/nano-coop-host
 
+  # Phase 2b: Nano Lite on the ESP8266. The port's host tests, and both
+  # firmware builds: "web" (site and public relay) and "bus" (site and the
+  # AIROX-R bus with Core and zenoh-pico; decision 0006).
+  esp8266:
+    name: esp8266 (host tests, web and bus firmware)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Cache arduino-cli and the ESP8266 core
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-esp8266/arduino
+          key: esp8266-${{ hashFiles('ports/esp8266/scripts/setup-toolchain.sh') }}
+      - name: Set up arduino-cli 1.6.0 and the ESP8266 core 3.1.2
+        run: |
+          python -m pip install -r requirements-dev.txt
+          ports/esp8266/scripts/setup-toolchain.sh
+      - name: Host tests (ports/esp8266/lib)
+        run: ports/esp8266/scripts/host-test.sh
+      - name: Web build (site and relay)
+        run: ports/esp8266/scripts/build.sh
+      - name: Bus build (site, Core and zenoh-pico)
+        run: AIROXR_PYTHON="$(command -v python)" ports/esp8266/scripts/build.sh --bus
+
   zephyr:
     name: zephyr (native_sim, qemu_cortex_m3)
     runs-on: ubuntu-latest

@@ -34,12 +34,14 @@ void status_json(char* out, size_t cap, bool detailed) {
     const BootInfo& b = boot_info();
     int n = snprintf(out, cap,
                      "{\"name\":\"AIROX-R Nano-lite\",\"version\":\"" AIROXR_WEB_VERSION
-                     "\",\"board\":\"ESP8266\",\"uptime_s\":%lu,\"requests\":%lu,"
-                     "\"free_heap\":%lu,\"site\":\"%08lx\",\"boots\":%lu",
+                     "\",\"build\":\"" AIROXR_WEB_BUILD "\",\"board\":\"ESP8266\",\"uptime_s\":%lu,\"requests\":%lu,"
+                     "\"free_heap\":%lu,\"site\":\"%08lx\",\"boots\":%lu,\"bus\":\"%s\","
+                     "\"bus_published\":%lu",
                      millis() / 1000UL,
                      static_cast<unsigned long>(g_stats.lan_requests + g_stats.relay_requests),
                      static_cast<unsigned long>(ESP.getFreeHeap()),
-                     static_cast<unsigned long>(site_version()), static_cast<unsigned long>(b.boots));
+                     static_cast<unsigned long>(site_version()), static_cast<unsigned long>(b.boots),
+                     bus_state(), static_cast<unsigned long>(bus_published()));
     if (detailed && n > 0 && static_cast<size_t>(n) < cap) {
         n += snprintf(out + n, cap - static_cast<size_t>(n),
                       ",\"lan_requests\":%lu,\"relay_requests\":%lu,\"not_modified\":%lu,"
@@ -99,7 +101,7 @@ void setup() {
     Serial.println();
     os::log_init();
     const os::BootInfo& b = os::boot_info();
-    os::logf("AIROX-R Nano-lite " AIROXR_WEB_VERSION " on ESP8266 %08x: boot %lu, reset reason %s",
+    os::logf("AIROX-R Nano-lite " AIROXR_WEB_VERSION " (" AIROXR_WEB_BUILD ") on ESP8266 %08x: boot %lu, reset reason %s",
              ESP.getChipId(), static_cast<unsigned long>(b.boots), ESP.getResetReason().c_str());
     if (!os::config_load()) {
         os::logf("config: none stored yet, using defaults");
@@ -115,7 +117,11 @@ void setup() {
     s.add("shell", 0, os::shell_task, nullptr);
     s.add("button", 100, os::button_task, nullptr);
     s.add("wifi", 1000, os::wifi_task, nullptr);
+#ifdef AIROXR_NANO_BUS
+    s.add("bus", 0, os::bus_task, nullptr);
+#else
     s.add("relay", 0, os::relay_task, nullptr);
+#endif
     s.add("health", 5000, os::health_task, nullptr);
     Serial.print(F("type 'help' for commands\nairoxr> "));
 }
