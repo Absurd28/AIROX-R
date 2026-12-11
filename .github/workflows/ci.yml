@@ -142,6 +142,10 @@ jobs:
           cmake --build --preset edge-host --target pong_linux
       - name: Two-tier ping/pong, S3 over its UART
         run: tests/integration/two_tier.sh --esp32s3 build/edge-host
+      - name: Pull ros:lyrical-ros-base
+        run: docker pull ros:lyrical-ros-base
+      - name: ROS 2 receives /chatter from the S3
+        run: tests/integration/ros2_interop.sh --esp32s3
 
   # Phase 1 check: a Zephyr node (Cortex-M3 in QEMU) and a Linux node exchange typed
   # messages through a Zenoh router.

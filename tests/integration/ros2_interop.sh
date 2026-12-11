@@ -4,7 +4,13 @@
 # receives /chatter from the Zephyr node (ping_zephyr, a Cortex-M3 in QEMU) with no
 # bridge, and ROS 2's graph tools list the topic and the node.
 #
-#   tests/integration/ros2_interop.sh
+#   tests/integration/ros2_interop.sh [--esp32s3]
+#
+# --esp32s3 runs ping_zephyr on the ESP32-S3 in Espressif's QEMU instead. Its
+# only link is UART1, and rmw_zenohd has no serial link, so a second Zenoh
+# router (zenohd built by scripts/get-zenohd.sh --serial) listens on the S3's
+# pty and connects to rmw_zenohd over TCP. Both are plain Zenoh routers; no
+# ROS bridge or message translation is involved.
 #
 # Needs Docker (image ros:lyrical-ros-base, about 1 GB) and
 # scripts/zephyr-setup.sh. The ROS 2 router, rmw_zenohd, runs in the
@@ -12,14 +18,20 @@
 set -euo pipefail
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+if [ "${1:-}" = "--esp32s3" ]; then
+    airoxr_use_esp32s3
+fi
 IMAGE="${AIROXR_ROS2_IMAGE:-ros:lyrical-ros-base}"
 PORT="${AIROXR_TEST_PORT:-7447}"
 GUEST_LOCATOR="tcp/$AIROXR_GUEST_HOST:$PORT"
+[ "$AIROXR_TARGET" = esp32s3 ] && GUEST_LOCATOR="$AIROXR_S3_LOCATOR"
+SERIAL_ROUTER_PID=""
 NAME="airoxr-ros2-$$"
 LOGS="$(mktemp -d)"
 
 cleanup() {
     airoxr_stop_ping
+    [ -n "$SERIAL_ROUTER_PID" ] && kill "$SERIAL_ROUTER_PID" 2>/dev/null || true
     docker rm -f "$NAME" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -46,7 +58,17 @@ docker exec -d "$NAME" bash -c "source /opt/ros/lyrical/setup.bash && $override 
 airoxr_wait_port "$PORT" || { say "rmw_zenohd did not start"; docker exec "$NAME" cat /tmp/rmw_zenohd.log; exit 1; }
 
 say "running ping_zephyr in QEMU"
-airoxr_run_ping "$LOGS/ping.log"
+if [ "$AIROXR_TARGET" = esp32s3 ]; then
+    airoxr_s3_start "$AIROXR_PING_BUILD" "$LOGS/ping.log"
+    say "serial router on $AIROXR_S3_PTY, connected to rmw_zenohd on tcp/127.0.0.1:$PORT"
+    "$AIROXR_ZENOHD_SERIAL" --listen "serial/$AIROXR_S3_PTY#baudrate=115200" \
+        --connect "tcp/127.0.0.1:$PORT" --no-multicast-scouting > "$LOGS/zenohd-serial.log" 2>&1 &
+    SERIAL_ROUTER_PID=$!
+    airoxr_s3_wait_router "$LOGS/zenohd-serial.log" || { tail -20 "$LOGS/zenohd-serial.log"; exit 1; }
+    airoxr_s3_continue
+else
+    airoxr_run_ping "$LOGS/ping.log"
+fi
 
 say "ros2 topic echo --once /chatter"
 echo_out="$(ros2 "timeout 60 ros2 topic echo --once /chatter std_msgs/msg/String" 2>&1 || true)"
