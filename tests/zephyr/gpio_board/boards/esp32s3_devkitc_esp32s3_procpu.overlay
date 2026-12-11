@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* GPIO2: a free pin on the DevKitC (not a strapping, flash or UART pin). */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	zephyr,user {
+		out-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+	};
+};

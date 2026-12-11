@@ -62,9 +62,18 @@ bool ZephyrGpio::ready() const noexcept {
 }
 
 Status<HalError> ZephyrGpio::configure(GpioMode mode) noexcept {
-    // An output starts inactive, so it never powers up "on" by accident.
-    const gpio_flags_t flags = (mode == GpioMode::kOutput) ? GPIO_OUTPUT_INACTIVE : GPIO_INPUT;
-    return status(gpio_pin_configure_dt(&spec_, flags));
+    if (mode == GpioMode::kInput) {
+        return status(gpio_pin_configure_dt(&spec_, GPIO_INPUT));
+    }
+    // An output starts inactive, so it never powers up "on" by accident. Its
+    // input is enabled too, so get() reads the pin's real level (read-back):
+    // on the ESP32 an output-only pin always reads 0. A controller that cannot
+    // do both gets a plain output.
+    const int rc = gpio_pin_configure_dt(&spec_, GPIO_OUTPUT_INACTIVE | GPIO_INPUT);
+    if (rc == -ENOTSUP) {
+        return status(gpio_pin_configure_dt(&spec_, GPIO_OUTPUT_INACTIVE));
+    }
+    return status(rc);
 }
 
 Status<HalError> ZephyrGpio::set(bool active) noexcept {

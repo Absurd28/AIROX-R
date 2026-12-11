@@ -80,7 +80,8 @@ case "${1:-}" in
             done
             stop_qemu "$pgid"
             cases="$(grep -ac "^ PASS - " "$log" || true)"
-            echo "esp32s3-qemu: $name: $result ($cases test cases passed)"
+            skipped="$(grep -ac "^ SKIP - " "$log" || true)"
+            echo "esp32s3-qemu: $name: $result ($cases test cases passed, $skipped skipped)"
             if [ "$result" != passed ]; then
                 failed=1
                 tail -40 "$log"

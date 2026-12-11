@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+tests:
+  # A real GPIO controller. Espressif's QEMU does not model the S3's GPIO, so
+  # there the test builds and reports itself skipped; it runs on a DevKitC.
+  airoxr.gpio.board:
+    tags: airoxr
+    platform_allow:
+      - esp32s3_devkitc/esp32s3/procpu/qemu
+      - esp32s3_devkitc/esp32s3/procpu
