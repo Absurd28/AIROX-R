@@ -102,6 +102,30 @@ jobs:
       - name: Run Core tests with twister
         run: scripts/zephyr-test.sh
 
+  # The ESP32-S3 Nano in Espressif's QEMU (no Wi-Fi): Core's Zephyr tests.
+  esp32s3:
+    name: ESP32-S3 (Espressif QEMU)
+    runs-on: ubuntu-latest
+    env:
+      AIROXR_ZEPHYR_REV: v4.5.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Cache Zephyr workspace, SDK and Espressif QEMU
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/airoxr-zephyr
+            ~/.cache/airoxr-esp-qemu
+            ~/zephyr-sdk-*
+          key: zephyr-esp32s3-${{ env.AIROXR_ZEPHYR_REV }}-${{ hashFiles('scripts/zephyr-setup.sh') }}
+      - name: Set up Zephyr for the ESP32-S3
+        run: scripts/zephyr-setup.sh --sdk --esp32s3
+      - name: Run Core tests on the S3 in QEMU
+        run: scripts/esp32s3-qemu.sh test
+
   # Phase 1 check: a Zephyr node (Cortex-M3 in QEMU) and a Linux node exchange typed
   # messages through a Zenoh router.
   integration:

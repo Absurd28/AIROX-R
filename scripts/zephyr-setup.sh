@@ -3,7 +3,10 @@
 # Create a pinned Zephyr workspace outside the repository, for building and
 # testing Core as a Zephyr module. Used both locally and in CI.
 #
-#   scripts/zephyr-setup.sh [--sdk]
+#   scripts/zephyr-setup.sh [--sdk] [--esp32s3]
+#
+# --esp32s3 also fetches hal_espressif, the ESP32-S3 toolchain (with --sdk)
+# and Espressif's QEMU (in ~/.cache/airoxr-esp-qemu), for the emulated S3.
 #
 # Environment:
 #   AIROXR_ZEPHYR_WS   workspace directory (default: ~/.cache/airoxr-zephyr)
@@ -20,7 +23,17 @@ WS="${AIROXR_ZEPHYR_WS:-$HOME/.cache/airoxr-zephyr}"
 REV="${AIROXR_ZEPHYR_REV:-v4.5.0}"
 MODULES=(cmsis cmsis_6)
 WITH_SDK=0
-[ "${1:-}" = "--sdk" ] && WITH_SDK=1
+WITH_ESP32S3=0
+for arg in "$@"; do
+    case "$arg" in
+        --sdk) WITH_SDK=1 ;;
+        --esp32s3) WITH_ESP32S3=1 ;;
+        *) echo "zephyr-setup: unknown option $arg" >&2; exit 2 ;;
+    esac
+done
+if [ "$WITH_ESP32S3" = 1 ]; then
+    MODULES+=(hal_espressif)
+fi
 
 python -m pip install -q "west==1.5.0" "ninja==1.13.2"
 
@@ -58,6 +71,30 @@ if [ "$WITH_SDK" = 1 ]; then
     else
         west sdk install -t arm-zephyr-eabi
     fi
+    if [ "$WITH_ESP32S3" = 1 ] && [ ! -d "$HOME/zephyr-sdk-$sdk_ver/gnu/xtensa-espressif_esp32s3_zephyr-elf" ]; then
+        # Adds the toolchain to the SDK installed above.
+        west sdk install -t xtensa-espressif_esp32s3_zephyr-elf
+    fi
+fi
+
+if [ "$WITH_ESP32S3" = 1 ]; then
+    # Zephyr's Espressif build makes its images with esptool (hal_espressif
+    # asks for 5.3.0 or newer).
+    python -m pip install -q "esptool==5.7.0"
+    # Espressif's QEMU fork, which boots Zephyr on an ESP32-S3 (no Wi-Fi).
+    EQ_TAG=esp-develop-9.2.2-20261109
+    EQ_FILE=qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz
+    EQ_SHA256=fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+    EQ_DIR="${AIROXR_ESP_QEMU_DIR:-$HOME/.cache/airoxr-esp-qemu}"
+    if [ ! -f "$EQ_DIR/.airoxr-$EQ_TAG" ]; then
+        rm -rf "$EQ_DIR" && mkdir -p "$EQ_DIR"
+        curl -sSLf -o "$EQ_DIR/$EQ_FILE" "https://github.com/espressif/qemu/releases/download/$EQ_TAG/$EQ_FILE"
+        echo "$EQ_SHA256  $EQ_DIR/$EQ_FILE" | sha256sum -c --quiet -
+        tar -xJf "$EQ_DIR/$EQ_FILE" -C "$EQ_DIR"
+        rm -f "$EQ_DIR/$EQ_FILE"
+        touch "$EQ_DIR/.airoxr-$EQ_TAG"
+    fi
+    echo "zephyr-setup: Espressif QEMU in $EQ_DIR/qemu/bin"
 fi
 
 echo "zephyr-setup: workspace ready at $WS (Zephyr $REV)"

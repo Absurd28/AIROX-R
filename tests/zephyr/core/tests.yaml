@@ -4,6 +4,8 @@ common:
   platform_allow:
     - native_sim/native/64
     - qemu_cortex_m3
+    # ESP32-S3 in Espressif's QEMU (scripts/zephyr-setup.sh --esp32s3).
+    - esp32s3_devkitc/esp32s3/procpu/qemu
   integration_platforms:
     - native_sim/native/64
 tests:
