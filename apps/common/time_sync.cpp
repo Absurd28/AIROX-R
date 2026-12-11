@@ -17,18 +17,18 @@
 #include "airoxr/pal.hpp"
 #include "builtin_interfaces/msg/time.hpp"
 
-namespace airoxr::base {
+namespace airoxr::apps {
 
 bool sync_wall_clock() noexcept {
 #ifdef CONFIG_SNTP
-    const char* server = CONFIG_AIROXR_BASE_SNTP_SERVER;
+    const char* server = CONFIG_AIROXR_APP_SNTP_SERVER;
     if (server[0] == '\0') {
-        std::printf("base_controller: no SNTP server; the wall clock is not set\n");
+        std::printf("time_sync: no SNTP server; the wall clock is not set\n");
         return false;
     }
     struct net_sockaddr addr{};
     if (!net_ipaddr_parse(server, std::strlen(server), &addr)) {
-        std::printf("base_controller: bad SNTP server address %s\n", server);
+        std::printf("time_sync: bad SNTP server address %s\n", server);
         return false;
     }
     for (int attempt = 1; attempt <= 10; ++attempt) {
@@ -40,15 +40,15 @@ bool sync_wall_clock() noexcept {
             const std::int64_t now =
                 static_cast<std::int64_t>(ts.seconds) * 1'000'000'000LL + frac_ns;
             (void)pal::set_wall_ns(now);
-            std::printf("base_controller: wall clock set from %s\n", server);
+            std::printf("time_sync: wall clock set from %s\n", server);
             return true;
         }
-        std::printf("base_controller: SNTP attempt %d failed (%d)\n", attempt, rc);
+        std::printf("time_sync: SNTP attempt %d failed (%d)\n", attempt, rc);
         k_sleep(K_SECONDS(1));
     }
     return false;
 #else
-    std::printf("base_controller: built without SNTP; the wall clock is not set\n");
+    std::printf("time_sync: built without SNTP; the wall clock is not set\n");
     return false;
 #endif
 }
@@ -89,20 +89,20 @@ void on_time(Span<const std::uint8_t> payload, Span<const std::uint8_t> /*attach
 
 bool sync_wall_clock_from_bus(Transport& transport, int timeout_s) noexcept {
     if (!transport.subscribe(kBusTimeKey, &on_time, nullptr)) {
-        std::printf("base_controller: cannot subscribe to %s\n", kBusTimeKey);
+        std::printf("time_sync: cannot subscribe to %s\n", kBusTimeKey);
         return false;
     }
     for (int i = 0; i < timeout_s * 10; ++i) {
         const std::int64_t ns = bus_ns();
         if (ns != 0) {
             (void)pal::set_wall_ns(ns);
-            std::printf("base_controller: wall clock set from %s\n", kBusTimeKey);
+            std::printf("time_sync: wall clock set from %s\n", kBusTimeKey);
             return true;
         }
         k_sleep(K_MSEC(100));
     }
-    std::printf("base_controller: no time on %s; the wall clock is not set\n", kBusTimeKey);
+    std::printf("time_sync: no time on %s; the wall clock is not set\n", kBusTimeKey);
     return false;
 }
 
-}  // namespace airoxr::base
+}  // namespace airoxr::apps

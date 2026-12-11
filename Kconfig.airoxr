@@ -223,15 +223,27 @@ config AIROXR_BASE_OPERATOR_KEY
 	  trusted and the base can never be armed. scripts/airoxr-token.py
 	  keygen prints one. The Linux build also reads AIROXR_OPERATOR_KEY.
 
-config AIROXR_BASE_SNTP_SERVER
+config AIROXR_BASE_FAULT_INJECTION
+	bool "Accept test faults on /base/fault"
+	default n
+	help
+	  For the integration checks only: a std_msgs/String "stall_ms=N" on
+	  /base/fault makes one control period take N ms, which must trip the
+	  task watchdog and stop the wheels. Leave off on a real robot.
+
+endmenu
+
+menu "Zephyr apps: wall clock (apps/common/time_sync)"
+
+config AIROXR_APP_SNTP_SERVER
 	string "SNTP server for the wall clock (Zephyr; addr[:port])"
 	default ""
 	help
 	  Tokens expire by wall-clock time, and a Zephyr node's clock starts
-	  at 0, so the Zephyr build sets it from this server at start-up.
-	  Empty: the clock is not set and tokens are refused.
+	  at 0, so base_controller and update_node set it from this server at
+	  start-up. Empty: the clock is not set and tokens are refused.
 
-config AIROXR_BASE_BUS_TIME
+config AIROXR_APP_BUS_TIME
 	bool "Set the wall clock from the bus (Zephyr), not SNTP"
 	default n
 	help
@@ -240,15 +252,30 @@ config AIROXR_BASE_BUS_TIME
 	  the key airoxr/time (tests/integration/bus_time.py publishes the
 	  host's clock there) and set the wall clock from it. Like SNTP it is
 	  not authenticated; a token still needs a trusted signature and an
-	  unused nonce. Replaces AIROXR_BASE_SNTP_SERVER when set.
+	  unused nonce. Replaces AIROXR_APP_SNTP_SERVER when set.
 
-config AIROXR_BASE_FAULT_INJECTION
-	bool "Accept test faults on /base/fault"
+endmenu
+
+menu "Update node (apps/update_node)"
+
+config AIROXR_UPDATE_VERSION
+	string "This image's version, reported on /update/status"
+	default "0"
+
+config AIROXR_UPDATE_OPERATOR_KEY
+	string "Operator public key (Ed25519, 64 hex digits, key id 1)"
+	default ""
+	help
+	  The key whose signed confirmations may install an image. Empty: no
+	  key is trusted and nothing can ever be installed.
+
+config AIROXR_UPDATE_SELFTEST_FAIL
+	bool "Make the self-test fail (integration checks only)"
 	default n
 	help
-	  For the integration checks only: a std_msgs/String "stall_ms=N" on
-	  /base/fault makes one control period take N ms, which must trip the
-	  task watchdog and stop the wheels. Leave off on a real robot.
+	  Builds a deliberately bad image: it never confirms itself with
+	  MCUboot and restarts, so MCUboot puts the previous image back.
+	  tests/integration/ota_rollback.sh uses it. Never ship it.
 
 endmenu
 

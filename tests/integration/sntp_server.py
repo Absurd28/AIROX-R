@@ -3,7 +3,7 @@
 """A minimal SNTP server (RFC 4330) for the simulated Zephyr node's clock.
 
 Answers each client request with this computer's time. Test use only: on a
-robot, point CONFIG_AIROXR_BASE_SNTP_SERVER at a real NTP server.
+robot, point CONFIG_AIROXR_APP_SNTP_SERVER at a real NTP server.
 
   sntp_server.py PORT        (listens on 127.0.0.1:PORT, UDP)
 """

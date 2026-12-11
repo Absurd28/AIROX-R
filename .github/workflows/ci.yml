@@ -141,11 +141,13 @@ jobs:
           python -m pip install -r requirements-dev.txt -r requirements-sim.txt
           scripts/get-zenohd.sh --serial
           cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
-          cmake --build --preset edge-host --target pong_linux base_controller teleop_cli
+          cmake --build --preset edge-host --target pong_linux base_controller teleop_cli update_cli
       - name: Two-tier ping/pong, S3 over its UART
         run: tests/integration/two_tier.sh --esp32s3 build/edge-host
       - name: Simulated drive (base_controller on the S3)
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh --esp32s3 build/edge-host
+      - name: Install over the bus, with MCUboot rollback (update_node on the S3)
+        run: AIROXR_PYTHON="$(command -v python)" tests/integration/ota_rollback.sh build/edge-host
       - name: Pull ros:lyrical-ros-base
         run: docker pull ros:lyrical-ros-base
       - name: ROS 2 receives /chatter from the S3

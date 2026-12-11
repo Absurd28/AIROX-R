@@ -13,12 +13,67 @@
 #define AIROXR_ZENOH_LOW_PRIORITY_EXECUTOR 1
 #endif
 
+#if defined(__ZEPHYR__) && Z_FEATURE_LINK_SERIAL == 1
+#include <stdlib.h>  // before Zephyr: see airoxr/pal.hpp
+#include <zephyr/device.h>
+#include <zephyr/drivers/uart.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/printk.h>
+
+#include <cstring>
+#define AIROXR_ZENOH_DRAIN_SERIAL 1
+#endif
+
 #ifdef CONFIG_AIROXR_PAL_COOPERATIVE
 static_assert(Z_FEATURE_MULTI_THREAD == 0,
               "the cooperative PAL has no threads: build zenoh-pico with Z_FEATURE_MULTI_THREAD=0");
 #endif
 
 namespace airoxr {
+
+#ifdef AIROXR_ZENOH_DRAIN_SERIAL
+namespace {
+
+/// Drop whatever waits in a serial locator's UART receive buffer, until the
+/// line has been quiet for 50 ms. After a restart (an OTA test boot, say) the
+/// router's keep-alives for the previous session are still queued there;
+/// zenoh-pico's serial handshake reads them in place of the router's reply,
+/// sees a bad frame and fails, every time.
+void drain_serial(const char* locator) noexcept {
+    constexpr const char* kPrefix = "serial/";
+    if (std::strncmp(locator, kPrefix, std::strlen(kPrefix)) != 0) {
+        return;
+    }
+    std::array<char, 48> name{};
+    const char* dev = locator + std::strlen(kPrefix);
+    std::size_t n = 0;
+    while (dev[n] != '\0' && dev[n] != '#' && n + 1 < name.size()) {
+        name.at(n) = dev[n];
+        ++n;
+    }
+    const struct device* uart = device_get_binding(name.data());
+    if (uart == nullptr) {
+        return;
+    }
+    std::uint32_t dropped = 0;
+    std::int64_t quiet_until = k_uptime_get() + 50;
+    while (k_uptime_get() < quiet_until && dropped < 1'000'000U) {
+        unsigned char c = 0;
+        if (uart_poll_in(uart, &c) == 0) {
+            ++dropped;
+            quiet_until = k_uptime_get() + 50;
+        } else {
+            k_msleep(1);
+        }
+    }
+    if (dropped > 0) {
+        printk("zenoh: dropped %u stale bytes on %s\n", static_cast<unsigned>(dropped),
+               name.data());
+    }
+}
+
+}  // namespace
+#endif
 
 struct ZenohTransport::State {
     z_owned_session_t session{};
@@ -91,6 +146,9 @@ Status<TransportError> ZenohTransport::open(const char* locator) noexcept {
         return make_error(TransportError::kBadKey);
     }
     State& s = state();
+#ifdef AIROXR_ZENOH_DRAIN_SERIAL
+    drain_serial(locator);
+#endif
     z_owned_config_t config;
     if (z_config_default(&config) < 0) {
         return make_error(TransportError::kBackend);

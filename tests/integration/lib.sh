@@ -160,7 +160,7 @@ airoxr_build_base() {
         "$src/apps/base_controller" -- \
         -DCONFIG_AIROXR_ZENOH_LOCATOR="\"$locator\"" \
         -DCONFIG_AIROXR_BASE_OPERATOR_KEY="\"$key\"" \
-        -DCONFIG_AIROXR_BASE_SNTP_SERVER="\"$AIROXR_GUEST_HOST:$AIROXR_SNTP_PORT\"" \
+        -DCONFIG_AIROXR_APP_SNTP_SERVER="\"$AIROXR_GUEST_HOST:$AIROXR_SNTP_PORT\"" \
         -DCONFIG_AIROXR_BASE_FAULT_INJECTION=y) > "$log" 2>&1 || {
         tail -60 "$log"
         return 1

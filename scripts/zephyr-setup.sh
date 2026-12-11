@@ -32,7 +32,7 @@ for arg in "$@"; do
     esac
 done
 if [ "$WITH_ESP32S3" = 1 ]; then
-    MODULES+=(hal_espressif)
+    MODULES+=(hal_espressif mcuboot)
 fi
 
 python -m pip install -q "west==1.5.0" "ninja==1.13.2"
@@ -81,6 +81,8 @@ if [ "$WITH_ESP32S3" = 1 ]; then
     # Zephyr's Espressif build makes its images with esptool (hal_espressif
     # asks for 5.3.0 or newer).
     python -m pip install -q "esptool==5.7.0"
+    # MCUboot's imgtool signs the images (sysbuild, tests/integration/ota_rollback.sh).
+    python -m pip install -q "cryptography==51.0.1" "click==8.5.1" "intelhex==2.3.0"
     # Espressif's QEMU fork, which boots Zephyr on an ESP32-S3 (no Wi-Fi).
     EQ_TAG=esp-develop-9.2.2-20261109
     EQ_FILE=qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz

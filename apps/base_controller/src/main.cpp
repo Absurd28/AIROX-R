@@ -115,8 +115,8 @@ int main(int argc, char** argv) {
 #else
     (void)argc;
     (void)argv;
-#ifndef CONFIG_AIROXR_BASE_BUS_TIME
-    airoxr::base::sync_wall_clock();
+#ifndef CONFIG_AIROXR_APP_BUS_TIME
+    airoxr::apps::sync_wall_clock();
 #endif
 #endif
 
@@ -135,8 +135,8 @@ int main(int argc, char** argv) {
         std::printf("base_controller: cannot connect to %s\n", locator);
         return 1;
     }
-#ifdef CONFIG_AIROXR_BASE_BUS_TIME
-    airoxr::base::sync_wall_clock_from_bus(g_transport, 30);
+#ifdef CONFIG_AIROXR_APP_BUS_TIME
+    airoxr::apps::sync_wall_clock_from_bus(g_transport, 30);
 #endif
     airoxr::Node node(kNode, g_transport, &broker, &watchdog);
 

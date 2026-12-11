@@ -43,6 +43,11 @@ target_sources(test_nano_node PRIVATE "${PROJECT_SOURCE_DIR}/apps/nano_node/src/
 target_include_directories(test_nano_node PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
 add_test(NAME test_nano_node COMMAND test_nano_node)
 
+# apps/update_node's Updater (installing over the bus) with a fake slot.
+airoxr_test_target(test_update_node)
+target_sources(test_update_node PRIVATE "${PROJECT_SOURCE_DIR}/apps/update_node/src/updater.cpp")
+add_test(NAME test_update_node COMMAND test_update_node)
+
 # ZenohTransport against a real router. zenohd 1.10.2 (the standalone release
 # zip) is looked for in ~/.cache/airoxr-zenohd; without it the test is skipped.
 if(CONFIG_AIROXR_TRANSPORT_ZENOH)

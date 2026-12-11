@@ -158,6 +158,7 @@ if(CONFIG_AIROXR_TRANSPORT_ZENOH)
     add_subdirectory(apps/pong_linux)
     add_subdirectory(apps/base_controller/linux)
     add_subdirectory(apps/teleop_cli)
+    add_subdirectory(apps/update_cli)
     add_subdirectory(apps/nano_node/linux)
 endif()
 

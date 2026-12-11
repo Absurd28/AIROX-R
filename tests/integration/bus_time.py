@@ -3,8 +3,8 @@
 """Publish the host's wall clock on the bus, for nodes with no IP link.
 
 A builtin_interfaces/msg/Time (CDR, little endian) on the key airoxr/time,
-twice a second. base_controller's Zephyr build with
-CONFIG_AIROXR_BASE_BUS_TIME sets its clock from the first sample, so signed
+twice a second. A Zephyr node built with
+CONFIG_AIROXR_APP_BUS_TIME sets its clock from the first sample, so signed
 tokens can be checked for expiry. For the integration checks only: like
 SNTP, nothing authenticates it.
 

@@ -7,12 +7,12 @@
 
 #include "airoxr/transport.hpp"
 
-namespace airoxr::base {
+namespace airoxr::apps {
 
 /// Key the bus time source publishes on (tests/integration/bus_time.py).
 inline constexpr const char* kBusTimeKey = "airoxr/time";
 
-/// Query CONFIG_AIROXR_BASE_SNTP_SERVER ("addr[:port]") and set the wall
+/// Query CONFIG_AIROXR_APP_SNTP_SERVER ("addr[:port]") and set the wall
 /// clock. False (and the clock untouched) if none is set or none answers.
 bool sync_wall_clock() noexcept;
 
@@ -21,4 +21,4 @@ bool sync_wall_clock() noexcept;
 /// arrives or the samples cannot be decoded.
 bool sync_wall_clock_from_bus(Transport& transport, int timeout_s) noexcept;
 
-}  // namespace airoxr::base
+}  // namespace airoxr::apps
