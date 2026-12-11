@@ -17,6 +17,7 @@
 // with the relay as well, the ESP8266 has not the RAM (decision 0006).
 #ifdef AIROXR_NANO_BUS
 #include <ESP8266WiFi.h>
+#include <cont.h>
 #include <sys/time.h>
 
 #include <array>
@@ -78,7 +79,10 @@ namespace os {
 
 namespace {
 
-constexpr int kLedPin = 16;  // NodeMCU's board LED, lit when low; GPIO2 is the heartbeat
+// GPIO2: the ESP-12 module's blue LED, lit when low, the one LED every NodeMCU-style
+// board has (many CH340 boards have none on GPIO16). The bus build gives it to
+// /nano/led, so it has no heartbeat blink.
+constexpr int kLedPin = 2;
 constexpr time_t kSaneTime = 1735689600;  // 2025-01-01
 constexpr uint32_t kBackoffMinMs = 5000;
 constexpr uint32_t kBackoffMaxMs = 60000;
@@ -208,6 +212,9 @@ bool make_bus() {
         std::memcpy(g_bus->keys[0].public_key.data(), b.operator_key, sizeof b.operator_key);
         g_bus->keys[0].id = 1;
     }
+    logf("bus: %u bytes allocated (free heap %lu, largest block %lu)",
+         static_cast<unsigned>(sizeof(Bus)), static_cast<unsigned long>(ESP.getFreeHeap()),
+         static_cast<unsigned long>(ESP.getMaxFreeBlockSize()));
     return true;
 }
 
@@ -241,10 +248,15 @@ uint32_t bus_published() {
 
 void bus_print_status(Print& out) {
     const BusConfig& b = bus_config();
-    out.printf("bus        %s\nrouter     %s\noperator   %s\nopens      %lu (failed %lu)\n",
-               bus_state(), b.locator[0] != '\0' ? b.locator : "(off)",
-               b.key_valid != 0 ? "key set" : "(no key: the node cannot be armed)",
-               static_cast<unsigned long>(g_opens), static_cast<unsigned long>(g_open_failures));
+    out.printf(
+        "bus        %s\nrouter     %s\noperator   %s\nopens      %lu (failed %lu)\n"
+        "memory     free heap %lu, largest block %lu, loop stack never used %lu of %u\n",
+        bus_state(), b.locator[0] != '\0' ? b.locator : "(off)",
+        b.key_valid != 0 ? "key set" : "(no key: the node cannot be armed)",
+        static_cast<unsigned long>(g_opens), static_cast<unsigned long>(g_open_failures),
+        static_cast<unsigned long>(ESP.getFreeHeap()),
+        static_cast<unsigned long>(ESP.getMaxFreeBlockSize()),
+        static_cast<unsigned long>(ESP.getFreeContStack()), static_cast<unsigned>(CONT_STACKSIZE));
     if (g_bus != nullptr && g_started) {
         const airoxr::nano::NanoNode& n = g_bus->nano;
         const auto c = n.counters();
@@ -312,6 +324,9 @@ void bus_task(void*) {
                 break;
             }
             g_backoff_ms = kBackoffMinMs;
+            logf("bus: session open (free heap %lu, largest block %lu)",
+                 static_cast<unsigned long>(ESP.getFreeHeap()),
+                 static_cast<unsigned long>(ESP.getMaxFreeBlockSize()));
             if (!g_started) {
                 if (!start_node()) {
                     g_bus->transport.close();
@@ -320,9 +335,12 @@ void bus_task(void*) {
                 }
                 g_started = true;
             }
-            logf("bus: connected to %s as nano_lite (free heap %lu, largest block %lu)",
-                 bus_config().locator, static_cast<unsigned long>(ESP.getFreeHeap()),
-                 static_cast<unsigned long>(ESP.getMaxFreeBlockSize()));
+            logf(
+                "bus: connected to %s as nano_lite (free heap %lu, largest block %lu, "
+                "loop stack never used %lu)",
+                bus_config().locator, static_cast<unsigned long>(ESP.getFreeHeap()),
+                static_cast<unsigned long>(ESP.getMaxFreeBlockSize()),
+                static_cast<unsigned long>(ESP.getFreeContStack()));
             g_st = St::kConnected;
             break;
         default:

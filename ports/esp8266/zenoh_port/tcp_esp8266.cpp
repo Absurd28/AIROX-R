@@ -5,11 +5,19 @@
 // Reads never block: _z_tcp_read returns what has arrived, or SIZE_MAX when
 // nothing has (zenoh-pico treats that as a timeout). _z_tcp_read_exact, used
 // only while a session opens, waits up to kExactWaitMs for the rest of a
-// message once its first byte is there, yielding to the SDK meanwhile.
+// message once its first byte is there, yielding to the SDK meanwhile, and
+// fails at once if the router closed the connection.
+//
+// zenoh-pico's own reconnect task (Z_FEATURE_AUTO_RECONNECT) tries to reopen
+// the session every second, and each try blocks the cooperative loop (the LAN
+// site included) for up to the connect timeout. So _z_tcp_open backs off by
+// itself: after a connection that never received a byte, the next real try
+// waits 1 s, then 2, 4 ... up to kBackoffMaxMs; earlier tries fail at once.
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
 #include <WiFiClient.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 
@@ -24,6 +32,14 @@ namespace {
 constexpr uint32_t kConnectTimeoutMs = 2000;  // a router that is off: fail fast
 constexpr uint32_t kWriteTimeoutMs = 1000;
 constexpr uint32_t kExactWaitMs = 3000;
+constexpr uint32_t kBackoffMaxMs = 30000;
+
+uint32_t g_backoff_ms = 0;  // 0: no failed try since bytes last arrived
+uint32_t g_next_try_ms = 0;
+
+bool closed(WiFiClient* c) {
+    return !c->connected() && c->available() <= 0;
+}
 
 size_t read_some(WiFiClient* c, uint8_t* ptr, size_t len) {
     if (c == nullptr) {
@@ -35,7 +51,11 @@ size_t read_some(WiFiClient* c, uint8_t* ptr, size_t len) {
     }
     const size_t want = len < static_cast<size_t>(avail) ? len : static_cast<size_t>(avail);
     const int rb = c->read(ptr, want);
-    return rb > 0 ? static_cast<size_t>(rb) : SIZE_MAX;
+    if (rb <= 0) {
+        return SIZE_MAX;
+    }
+    g_backoff_ms = 0;  // the router is answering
+    return static_cast<size_t>(rb);
 }
 
 }  // namespace
@@ -67,6 +87,13 @@ z_result_t _z_tcp_open(_z_sys_net_socket_t* sock, const _z_sys_net_endpoint_t en
     if (endpoint._err) {
         return _Z_ERR_GENERIC;
     }
+    const uint32_t now = millis();
+    if (g_backoff_ms != 0 && static_cast<int32_t>(now - g_next_try_ms) < 0) {
+        return _Z_ERR_GENERIC;  // backing off: zenoh-pico retries in 1 s
+    }
+    // Counted as failed until the router sends a byte (read_some resets it).
+    g_backoff_ms = g_backoff_ms == 0 ? 1000 : std::min(g_backoff_ms * 2, kBackoffMaxMs);
+    g_next_try_ms = now + g_backoff_ms;
     WiFiClient* c = new (std::nothrow) WiFiClient();
     if (c == nullptr) {
         return _Z_ERR_SYSTEM_OUT_OF_MEMORY;
@@ -109,12 +136,15 @@ size_t _z_tcp_read(_z_sys_net_socket_t sock, uint8_t* ptr, size_t len) {
 size_t _z_tcp_read_exact(_z_sys_net_socket_t sock, uint8_t* ptr, size_t len) {
     size_t n = read_some(sock._tcp, ptr, len);
     if (n == SIZE_MAX) {
+        if (sock._tcp == nullptr || closed(sock._tcp)) {
+            return 0;  // the router closed it: a read failure, not a timeout
+        }
         delay(1);  // let Wi-Fi run (and feed the watchdog) between the caller's retries
         return SIZE_MAX;
     }
     const uint32_t start = millis();
     while (n < len) {
-        if (!sock._tcp->connected() && sock._tcp->available() <= 0) {
+        if (closed(sock._tcp)) {
             break;
         }
         if (millis() - start > kExactWaitMs) {

@@ -122,9 +122,17 @@ if(CONFIG_AIROXR_TRANSPORT_ZENOH)
         set(Z_FEATURE_LINK_UDP_UNICAST 0 CACHE STRING "" FORCE)
         set(Z_FEATURE_MULTICAST_TRANSPORT 0 CACHE STRING "" FORCE)
         set(Z_FEATURE_UNICAST_PEER 0 CACHE STRING "" FORCE)
+        # Interest and matching off: Core uses neither, and with interest on
+        # the board keeps a copy of every matching remote declaration (the
+        # ESP8266 has about 20 KB of heap for the whole bus).
+        set(Z_FEATURE_INTEREST 0 CACHE STRING "" FORCE)
+        set(Z_FEATURE_MATCHING 0 CACHE STRING "" FORCE)
         set(BATCH_UNICAST_SIZE 1024 CACHE STRING "" FORCE)
         set(FRAG_MAX_SIZE 1024 CACHE STRING "" FORCE)
         set(Z_CONFIG_SOCKET_TIMEOUT 1 CACHE STRING "" FORCE)
+        # A handshake that gets no answer gives up after 3 s, not 10: on the
+        # board every second of it is a second the LAN site does not answer.
+        set(Z_TRANSPORT_CONNECT_TIMEOUT 3000 CACHE STRING "" FORCE)
     endif()
     set(BUILD_SHARED_LIBS OFF)
     set(BUILD_EXAMPLES OFF)

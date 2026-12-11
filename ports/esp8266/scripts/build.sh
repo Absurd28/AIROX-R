@@ -145,12 +145,25 @@ fi
 LOG="$OUT/compile.log"
 EXTRA="-I$PORT/lib -DAIROXR_WEB"
 LIBARGS=()
+CEXTRA=""
 if [ "$BUS" = 1 ]; then
-    EXTRA="$EXTRA -DAIROXR_NANO_BUS"
+    # zenoh-pico's declare-and-send path is deeper than the core's 4 KB loop
+    # stack, which by default sits in the system stack area: an overflow there
+    # corrupts the SDK's frames (Exception 2 in sys context). The bus build
+    # takes a 6 KB loop stack in RAM instead (setup() opts out of "extra 4k");
+    # the board's peak was 4.6 KB, reported by the shell's `bus` command.
+    STACK=6144
+    EXTRA="$EXTRA -DAIROXR_NANO_BUS -DCONT_STACKSIZE=$STACK"
+    CEXTRA="-DCONT_STACKSIZE=$STACK"
     LIBARGS=(--libraries "$LIBS")
+    # arduino-cli's precompiled-core cache key ignores extra flags, so the bus
+    # build keeps its own cache, one per stack size: otherwise it would reuse
+    # a core built with another loop stack (the web build's is 4 KB).
+    export ARDUINO_BUILD_CACHE_PATH="$WORK/build-cache-bus-$STACK"
 fi
 if ! $CLI compile --fqbn "$FQBN" --warnings default "${LIBARGS[@]}" \
     --build-property "compiler.cpp.extra_flags=$EXTRA" \
+    --build-property "compiler.c.extra_flags=$CEXTRA" \
     --output-dir "$OUT/fw" "$PORT/firmware/airoxr_web" >"$LOG" 2>&1; then
     grep -E 'error' -A4 "$LOG" | head -60
     echo "build failed; full log: $LOG" >&2

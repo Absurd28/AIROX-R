@@ -42,6 +42,9 @@ visitor --HTTPS--> Cloudflare Worker + Durable Object  (relay, keeps a last-good
   memory; never the IP or Wi-Fi details).
 - **Fair use built in:** the relay allows 60 requests a minute per visitor,
   queues at most 8, and answers everyone within 10 s.
+- **On the AIROX-R bus (bus build):** a ROS 2-compatible node, `nano_lite`,
+  with `/diagnostics` and an LED that needs a signed arming token. See
+  [The bus build](#the-bus-build).
 
 ## What "OS" means here
 
@@ -72,6 +75,7 @@ ports/esp8266/
   relay/      Cloudflare Worker + Durable Object, unit and end-to-end tests
   scripts/    setup, build, flash, LAN/public checks, soak, drop test
   tests/      host tests for lib/, relay test vectors shared by C++ and JS
+  zenoh_port/ zenoh-pico platform for the ESP8266 (bus build only)
 ```
 
 ## Step-by-step guide
@@ -217,6 +221,72 @@ on private networks. The board restarts on the new firmware by itself; check
 Write the backup you made in step 4 back:
 `python3 -m esptool --port COM5 write-flash 0 backup.bin`.
 
+## The bus build
+
+The **bus build** puts the board on the AIROX-R bus as the node
+`nano_lite`. It runs AIROX-R Core and zenoh-pico in the same cooperative
+loop as the website. An ESP8266 cannot hold the public relay and the bus at
+once, so this is a separate firmware:
+
+| | Web build (default) | Bus build |
+| --- | --- | --- |
+| LAN website | yes | yes |
+| Public site through the relay | yes | no (the relay serves its saved copy) |
+| AIROX-R bus | no | yes |
+| GPIO2 (blue LED) | heartbeat blink | `/nano/led` |
+
+On the bus:
+
+- **`/diagnostics`** (`diagnostic_msgs/DiagnosticArray`), every second:
+  uptime, free heap, largest free block, boots, requests, bus reconnects,
+  armed, LED.
+- **`/nano/arm`** (`airoxr_msgs/ArmRequest`): arms the node with a token
+  signed by the operator's key (`scripts/airoxr-token.py`). It disarms
+  without one.
+- **`/nano/led`** (`std_msgs/Bool`): goes through the permission broker. It
+  is refused unless armed, and the result is read back from the pin.
+
+Build, flash and configure:
+
+```bash
+ports/esp8266/scripts/build.sh --bus    # out-bus/airoxr_web_bus.bin
+python3 ports/esp8266/scripts/flash.py COM5 airoxr_web_bus.bin
+```
+
+Then, on the serial shell:
+
+```text
+bus tcp/192.168.1.5:7447   # the Zenoh router (zenohd), IPv4 and port only
+bus key <64 hex digits>    # the operator's public key, from airoxr-token.py keygen
+reboot
+bus                        # state, memory, and the node's counters
+```
+
+The board needs a Zenoh router on your LAN (`scripts/get-zenohd.sh` fetches
+one for Linux). To go back to the public site, flash the web build
+(`airoxr_web.bin`). Settings in the second record are kept, and the web build
+ignores them.
+
+Results on the real board (11 December 2026, zenohd in WSL):
+
+| Check | Result |
+| --- | --- |
+| `/diagnostics` | decoded in WSL with `tests/integration/nano_diag.py`, 1 Hz |
+| LED | refused when disarmed (logged `deny nano/led-on led not-armed`); on when armed, read back from the pin and seen lit |
+| Router stopped for 60 s, then restarted | LAN site 44 of 44 answered while it was down (slowest 2.2 s); rejoined 8 s after the restart; subscriptions worked again |
+| 30-minute soak, 1 request/s | 1,782 requests, **0 errors, 0 restarts**; `/diagnostics` gaps 0.87–1.10 s; free heap 6.5–9.1 KB; largest free block 4.4 KB throughout |
+
+Memory, measured on the board:
+
+| | Bytes |
+| --- | --- |
+| Static RAM, web / bus build | 40,388 / 48,100 (with the bus build's own 6 KB loop stack) |
+| Bus objects | 6,800 |
+| Opening the Zenoh session | about 8,200 |
+| Starting the node (declarations, liveliness tokens) | about 9,600 |
+| Free heap once connected | about 9,000; largest block 4.4–5.7 KB |
+| Loop stack peak | 5,344 of 6,144 (checking a token's signature) |
+
 ## Test results
 
 All numbers are from the real board (ESP8266EX, 4 MB, NodeMCU-style, CH340)
@@ -252,6 +322,17 @@ dead board connection making every visitor wait 10 s.
 
 ## Known issues
 
+- **The bus build's memory margins are thin.** Its largest free block is
+  4.4–5.7 KB, depending on the boot, and the health policy restarts the
+  board under 4 KB. Its loop stack peaks at 5.3 KB of 6 KB. More topics or
+  features could outgrow either margin.
+- **The bus build's 30-minute soak ran on the build just before its last two
+  changes** (TCP back-off, and the LED on GPIO2). The final bus build
+  passed the LED and router checks but has not had its own soak.
+- **The bus build is not on the public board.** The board runs the web
+  build, 0.1.1. The 0.2.0 web build adds the `build` and `bus` fields to
+  `/api/status`, but has not been installed yet.
+
 - **Heap fragmentation while the relay is connected.** Over 2 hours the
   largest free block fell from 8.1 KB to 5.7 KB. If it stays under 4 KB for
   60 s, the health policy restarts the board (about 20 s, during which the
@@ -273,6 +354,7 @@ dead board connection making every visitor wait 10 s.
 
 | Version | Changes |
 | --- | --- |
+| 0.2.0 | The bus build (see [The bus build](#the-bus-build)). The web build adds `build`, `bus` and `bus_published` to `/api/status` and a second settings record. Not yet installed on the public board. |
 | 0.1.1 | In setup mode, the setup network's name and password are repeated on serial every 30 s, and `setup` shows them again; the password no longer goes into the log buffer. |
 | 0.1.0 | First release: everything under Features, tested as shown under Test results. |
 
@@ -283,6 +365,7 @@ dead board connection making every visitor wait 10 s.
 | M1. OS core and LAN website | Scheduler, log, config, health, shell, LittleFS site, LAN server, mDNS, setup portal | LAN checks, 30-minute soak at 2 requests/s |
 | M2. Public relay | Device key, WebSocket/TLS client, relay protocol; Cloudflare Worker + Durable Object with saved copies, queue, rate limit | Unit + end-to-end tests; board signature verified by the relay code; public checks; phone over mobile data |
 | M3. 24/7 hardening | OTA, low-memory restart policy, crash counters, backoff, Wi-Fi drop recovery | Drop test under 60 s; 2-hour public soak; OTA update 0.1.0 to 0.1.1 |
+| M4. On the AIROX-R bus (AIROX-R Phase 2b) | Cooperative Core, zenoh-pico platform, `nano_lite` node, bus build | `/diagnostics` decoded; LED refused disarmed and on armed; router restart; 30-minute soak |
 
 ## Design decisions
 

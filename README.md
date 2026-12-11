@@ -12,20 +12,22 @@ It follows the ideas of [AIRUX](https://github.com/Absurd28/AIRUX_OS): an
 assistant that confirms before risky actions, does not act on things that
 are not there, and checks the result before saying it is done.
 
-> **Status: Phase 2a (device layer and a simulated robot).** Core has a
-> node API, a Zenoh transport that ROS 2 (`rmw_zenoh`) understands, a
-> permission broker with signed confirmation tokens, a hash-chained action
-> log, a task watchdog, and a device layer over Zephyr's and Linux's own
-> driver frameworks. A base controller drives a simulated rover (MuJoCo) from
-> Linux or from an emulated Cortex-M3 (QEMU), and stock ROS 2 tools drive it
-> too. Nothing here has run on a real robot or board yet, and it is not
-> certified for any safety use.
+> **Status: Phase 2b (Nano Lite on the bus).** Core has a node API, a
+> Zenoh transport that ROS 2 (`rmw_zenoh`) understands, a permission broker
+> with signed confirmation tokens, a hash-chained action log, a task
+> watchdog, and a device layer over Zephyr's and Linux's own driver
+> frameworks. A base controller drives a simulated rover (MuJoCo) from Linux
+> or from an emulated Cortex-M3 (QEMU), and stock ROS 2 tools drive it too.
+> Nano Lite, an ESP8266, joins the same bus. It is the only real board so
+> far, and nothing has run on a real robot. AIROX-R is not certified for any
+> safety use.
 
 ## Variants
 
 | Variant | Runs on | Kernel |
 | --- | --- | --- |
 | **AIROX-R Nano** | Microcontrollers such as the ESP32-S3 | Zephyr |
+| **AIROX-R Nano Lite** | The ESP8266 ([ports/esp8266](ports/esp8266)) | Espressif's Arduino core, no RTOS |
 | **AIROX-R Edge** | Single-board robot computers such as the Raspberry Pi 5 | Linux with PREEMPT_RT |
 | **AIROX-R Server** | Fleet and cloud backend | Linux |
 | **AIROX-R Space** | Satellite and CubeSat flight computers | F Prime on Zephyr or Linux, or cFS on RTEMS |
@@ -52,7 +54,8 @@ ctest --preset edge-host
 ```
 
 Each variant has a preset: `nano-host`, `edge-host`, `server-host`,
-`space-host` and `air-host`. Host presets build Core with that variant's
+`space-host` and `air-host`. `nano-coop-host` is Nano Lite's
+configuration: no threads, and single-threaded Zenoh. Host presets build Core with that variant's
 configuration and run the tests on your machine. They include a check that
 the CDR bytes Core produces are identical to those of
 [rosbags](https://gitlab.com/ternaris/rosbags), an independent ROS 2
@@ -164,6 +167,24 @@ tests/integration/ros2_teleop.sh                    # ROS 2 Lyrical (Docker) dri
 The checks measure the rover against MuJoCo's ground truth. See
 [decision 5](docs/decisions/0005-device-layer-and-mujoco.md).
 
+## Nano Lite on the bus
+
+Nano Lite ([ports/esp8266](ports/esp8266)) is an ESP8266 web server. Its
+bus build runs Core with a cooperative platform layer (no threads) and
+zenoh-pico in single-threaded mode. `apps/nano_node` publishes
+`/diagnostics` (`diagnostic_msgs/DiagnosticArray`) at 1 Hz. It takes
+`/nano/arm` (a signed token) and `/nano/led` (`std_msgs/Bool`), and the LED
+is refused unless the node is armed.
+
+```sh
+tests/integration/nano_bus.sh   # the node on the host, in the board's configuration
+tests/integration/ros2_nano.sh  # ROS 2 Lyrical (Docker): ros2 node list, topic echo, topic pub
+```
+
+The ESP8266 cannot hold the public relay and the bus at once, so the bus is
+a separate build. The board's results and its thin memory margins are in
+[decision 6](docs/decisions/0006-nano-lite-on-the-bus.md).
+
 ## Lint
 
 ```sh
@@ -179,7 +200,8 @@ The rules are in [docs/coding-guideline.md](docs/coding-guideline.md).
 | --- | --- |
 | `Kconfig`, `Kconfig.airoxr`, `configs/` | Feature options and one defconfig per variant |
 | `core/` | Core: node API, transports, broker, signed tokens, action log, watchdog, CDR, device layer, platform layer |
-| `apps/` | `base_controller` (Linux and Zephyr) and `teleop_cli`; `ping_zephyr` and `pong_linux` for the two-tier check |
+| `apps/` | `base_controller` (Linux and Zephyr), `nano_node` (Nano Lite) and `teleop_cli`; `ping_zephyr` and `pong_linux` for the two-tier check |
+| `ports/esp8266/` | Nano Lite: the ESP8266 firmware (web and bus builds), its Cloudflare relay and its zenoh-pico platform |
 | `sim/` | MuJoCo rover model, the simulator served over Zenoh, and its tests |
 | `msgs/` | Message definitions in ROS 2 `.msg` syntax |
 | `tests/` | Unit tests (CTest on the host, ztest on Zephyr), rosbags cross-checks, `integration/` checks |

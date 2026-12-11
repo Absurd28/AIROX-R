@@ -6,6 +6,7 @@
 // shell, Wi-Fi with a setup portal, the LAN web server, the Cloudflare relay
 // client with its device key, and OTA updates. See ports/esp8266/README.md.
 #include <ESP8266WiFi.h>
+#include <coredecls.h>
 #include <user_interface.h>
 
 #include "health_policy.hpp"
@@ -80,11 +81,13 @@ void health_task(void*) {
     if (g_heap.sample(millis(), ESP.getMaxFreeBlockSize())) {
         restart("largest free heap block under 4 KB for 60 s");
     }
+#ifndef AIROXR_NANO_BUS  // the bus build gives GPIO2 to /nano/led (bus.cpp)
     if (wifi_connected()) {  // short heartbeat blink: the board is alive and online
         digitalWrite(2, LOW);
         delay(15);
         digitalWrite(2, HIGH);
     }
+#endif
 }
 
 void on_overrun(const char* name, uint32_t us) {
@@ -96,6 +99,11 @@ void on_overrun(const char* name, uint32_t us) {
 }  // namespace os
 
 void setup() {
+#ifdef AIROXR_NANO_BUS
+    // The loop stack goes in RAM with CONT_STACKSIZE (6 KB, from build.sh),
+    // not in the system stack area, where it would be 4 KB.
+    disable_extra4k_at_link_time();
+#endif
     Serial.begin(115200);
     delay(50);
     Serial.println();
