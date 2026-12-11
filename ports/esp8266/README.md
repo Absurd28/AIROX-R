@@ -256,7 +256,7 @@ python3 ports/esp8266/scripts/flash.py COM5 airoxr_web_bus.bin
 Then, on the serial shell:
 
 ```text
-bus tcp/192.168.1.5:7447   # the Zenoh router (zenohd), IPv4 and port only
+bus tcp/<router-ip>:7447   # the Zenoh router (zenohd): an IPv4 address and port
 bus key <64 hex digits>    # the operator's public key, from airoxr-token.py keygen
 reboot
 bus                        # state, memory, and the node's counters
