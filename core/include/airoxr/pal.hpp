@@ -11,6 +11,11 @@
 #include "airoxr/config.h"
 
 #ifdef __ZEPHYR__
+// <stdlib.h> before any Zephyr header: Zephyr's toolchain header defines
+// __unused, and with the host's GCC 13 (native_sim on CI) a later <stdlib.h>,
+// pulled in by <string> or <cstdlib>, failed to compile ("declaration does
+// not declare anything"). Its include guard keeps it out after this.
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers)
 #include <zephyr/kernel.h>
 #else
 #include <atomic>
