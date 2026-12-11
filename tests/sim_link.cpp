@@ -4,13 +4,18 @@
 // MuJoCo's wheels, and the encoders and IMU read here report it.
 //
 //   sim_link <robot>      (router address in AIROXR_ZENOH_LOCATOR)
+#include <array>
+#include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 
+#include "airoxr/cdr.hpp"
 #include "airoxr/hal_sim.hpp"
 #include "airoxr/pal.hpp"
 #include "airoxr/zenoh_transport.hpp"
+#include "airoxr_msgs/msg/sim_imu.hpp"
 #include "check.hpp"
 
 using namespace airoxr;
@@ -23,6 +28,29 @@ constexpr std::uint32_t kPeriod = 50'000;
 bool wait_ready(const Device& d, std::int64_t timeout_ns) {
     const std::int64_t end = pal::monotonic_ns() + timeout_ns;
     while (!d.ready()) {
+        if (pal::monotonic_ns() > end) {
+            return false;
+        }
+        pal::sleep_ns(10'000'000);
+    }
+    return true;
+}
+
+// The simulator's own clock, from the stamp of its latest IMU sample.
+std::atomic<std::int64_t> g_sim_ns{-1};
+
+void on_imu_stamp(Span<const std::uint8_t> payload, Span<const std::uint8_t> /*attachment*/,
+                  void* /*ctx*/) noexcept {
+    airoxr_msgs::msg::SimImu msg;
+    if (deserialize(payload.data(), payload.size(), msg)) {
+        g_sim_ns = msg.stamp_ns;
+    }
+}
+
+// Wait until the simulator's clock reaches sim_ns, or timeout_ns of real time.
+bool wait_sim_time(std::int64_t sim_ns, std::int64_t timeout_ns) {
+    const std::int64_t end = pal::monotonic_ns() + timeout_ns;
+    while (g_sim_ns.load() < sim_ns) {
         if (pal::monotonic_ns() > end) {
             return false;
         }
@@ -65,9 +93,15 @@ int main(int argc, char** argv) {
     CHECK(wait_ready(left, 5'000'000'000));
     CHECK(wait_ready(right, 1'000'000'000));
     CHECK(wait_ready(imu, 1'000'000'000));
-    // The first samples can come while the rover is still settling onto its
-    // wheels (the simulator may have just started); read once it is at rest.
-    pal::sleep_ns(500'000'000);
+    // For about its first second of simulated time the rover settles onto its
+    // wheels and contact forces jolt the accelerometer (7.4 m/s^2 at 0.25 s,
+    // in tolerance only from 1.07 s; within 0.001 of 9.81 for 30 s after
+    // 1.2 s). A fixed wait after start-up sometimes read the jolt, so wait for
+    // the simulator's own clock to pass 1.5 s.
+    std::array<char, 64> imu_key{};
+    CHECK(std::snprintf(imu_key.data(), imu_key.size(), "airoxr/sim/%s/imu", robot) > 0);
+    CHECK(transport.subscribe(imu_key.data(), &on_imu_stamp, nullptr).has_value());
+    CHECK(wait_sim_time(1'500'000'000, 10'000'000'000));
     auto at_rest = imu.read();
     CHECK(at_rest.has_value() && std::fabs(at_rest.value().accel.at(2) - 9.81) < 0.3);
 
