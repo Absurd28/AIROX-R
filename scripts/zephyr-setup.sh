@@ -32,7 +32,9 @@ for arg in "$@"; do
     esac
 done
 if [ "$WITH_ESP32S3" = 1 ]; then
-    MODULES+=(hal_espressif mcuboot)
+    # mbedtls and tf-psa-crypto: Zephyr's ESP32 Wi-Fi driver selects mbedTLS
+    # (the Wi-Fi build of apps/base_controller, compiled in CI).
+    MODULES+=(hal_espressif mcuboot mbedtls tf-psa-crypto)
 fi
 
 python -m pip install -q "west==1.5.0" "ninja==1.13.2"

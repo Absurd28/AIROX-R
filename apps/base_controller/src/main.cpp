@@ -27,6 +27,9 @@
 #ifdef __ZEPHYR__
 #include "time_sync.hpp"
 #endif
+#ifdef CONFIG_WIFI
+#include "wifi_up.hpp"
+#endif
 
 namespace {
 
@@ -115,6 +118,9 @@ int main(int argc, char** argv) {
 #else
     (void)argc;
     (void)argv;
+#ifdef CONFIG_WIFI
+    (void)airoxr::apps::wifi_up(30);
+#endif
 #ifndef CONFIG_AIROXR_APP_BUS_TIME
     airoxr::apps::sync_wall_clock();
 #endif

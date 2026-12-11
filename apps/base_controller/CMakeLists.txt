@@ -17,3 +17,6 @@ project(base_controller LANGUAGES C CXX)
 
 target_sources(app PRIVATE src/main.cpp src/controller.cpp ../common/time_sync.cpp ../common/arming.cpp)
 target_include_directories(app PRIVATE ../common)
+if(CONFIG_WIFI)
+    target_sources(app PRIVATE ../common/wifi_up.cpp)
+endif()

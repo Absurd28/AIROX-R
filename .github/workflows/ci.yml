@@ -148,6 +148,16 @@ jobs:
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh --esp32s3 build/edge-host
       - name: Install over the bus, with MCUboot rollback (update_node on the S3)
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/ota_rollback.sh build/edge-host
+      - name: Wi-Fi build for a real ESP32-S3 DevKitC (compile only, not run)
+        run: |
+          cd ~/.cache/airoxr-zephyr
+          west build -b esp32s3_devkitc/esp32s3/procpu "$GITHUB_WORKSPACE/apps/base_controller" \
+            -d ~/.cache/airoxr-base-wifi -- -DCONFIG_BUILD_ONLY_NO_BLOBS=y \
+            -DCONFIG_WIFI_CREDENTIALS_STATIC_SSID=\"airoxr-ci\" \
+            -DCONFIG_WIFI_CREDENTIALS_STATIC_PASSWORD=\"not-a-real-password\" \
+            -DCONFIG_AIROXR_ZENOH_LOCATOR=\"tcp/192.0.2.1:7447\" \
+            -DCONFIG_AIROXR_APP_SNTP_SERVER=\"192.0.2.1\"
+          grep -q "^CONFIG_WIFI_ESP32=y" ~/.cache/airoxr-base-wifi/zephyr/.config
       - name: Pull ros:lyrical-ros-base
         run: docker pull ros:lyrical-ros-base
       - name: ROS 2 receives /chatter from the S3
