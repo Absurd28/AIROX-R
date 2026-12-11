@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Platform layer (PAL): the few operating-system services Core needs. One
 // implementation per kernel: core/src/linux/pal.cpp (Linux, also used for host
-// tests) and core/src/zephyr/pal.cpp (Zephyr). Nothing else in Core calls the
-// kernel directly.
+// tests) and core/src/zephyr/pal.cpp (Zephyr). Targets without threads (the
+// ESP8266) use the cooperative PAL, core/src/coop/pal.cpp, plus a small port
+// for their clocks and random source (core/src/coop/port_posix.cpp on the
+// host). Nothing else in Core calls the kernel directly.
 #pragma once
 
 #include <cstddef>
@@ -17,6 +19,8 @@
 // not declare anything"). Its include guard keeps it out after this.
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers)
 #include <zephyr/kernel.h>
+#elif defined(CONFIG_AIROXR_PAL_COOPERATIVE)
+// No threads: nothing to include.
 #else
 #include <atomic>
 #include <mutex>
@@ -37,7 +41,8 @@ namespace airoxr::pal {
 /// returns false).
 bool set_wall_ns(std::int64_t now_ns) noexcept;
 
-/// Sleep at least ns.
+/// Sleep at least ns. In the cooperative PAL, due periodic tasks run while
+/// it waits (except one that is running already, such as the caller).
 void sleep_ns(std::int64_t ns) noexcept;
 
 /// Fill out with cryptographically secure random bytes. False if the platform
@@ -59,7 +64,7 @@ class Mutex {
   private:
 #ifdef __ZEPHYR__
     struct k_mutex mutex_{};
-#else
+#elif !defined(CONFIG_AIROXR_PAL_COOPERATIVE)
     std::mutex mutex_;
 #endif
 };
@@ -80,9 +85,10 @@ class LockGuard {
 
 using TaskFn = void (*)(void* ctx) noexcept;
 
-/// Runs fn(ctx) every period from a thread of its own. Periods are measured
-/// from the start time, so they do not drift; if a run overruns, the next
-/// one starts at once and missed periods are skipped.
+/// Runs fn(ctx) every period from a thread of its own (cooperative PAL: from
+/// run_due()). Periods are measured from the start time, so they do not
+/// drift; if a run overruns, the next one starts at once and missed periods
+/// are skipped.
 class PeriodicTask {
   public:
     PeriodicTask() noexcept = default;
@@ -118,10 +124,27 @@ class PeriodicTask {
     struct k_thread thread_{};
     atomic_t stop_ = ATOMIC_INIT(0);
     K_KERNEL_STACK_MEMBER(stack_, CONFIG_AIROXR_PAL_TASK_STACK_SIZE);
+#elif defined(CONFIG_AIROXR_PAL_COOPERATIVE)
+    friend std::int64_t run_due() noexcept;
+    std::int64_t next_ns_ = 0;
+    bool active_ = false;  // fn_ is running (run_due never re-enters it)
 #else
     std::thread thread_;
     std::atomic<bool> stop_{false};
 #endif
 };
+
+#ifdef CONFIG_AIROXR_PAL_COOPERATIVE
+/// Run every started task that is due, each at most once. Returns the time
+/// in ns until the next task is due (at most 1 s; 1 s when none is started).
+/// The application's main loop calls this as often as it can.
+std::int64_t run_due() noexcept;
+
+/// Provided by the port (the target's clocks and random source): wait about
+/// ns without running tasks, letting the system do its own work.
+namespace port {
+void idle_ns(std::int64_t ns) noexcept;
+}  // namespace port
+#endif
 
 }  // namespace airoxr::pal

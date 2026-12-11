@@ -1,0 +1,10 @@
+# AIROX-R Nano without threads: the ESP8266 (Nano Lite) configuration, built
+# and tested on the host. Same options as configs/esp8266_defconfig, except
+# where the host differs.
+CONFIG_AIROXR_VARIANT_NANO=y
+CONFIG_AIROXR_PAL_COOPERATIVE=y
+CONFIG_AIROXR_TRANSPORT_ZENOH=y
+CONFIG_AIROXR_TRANSPORT_MTU=512
+CONFIG_AIROXR_ACTION_LOG_ENTRIES=8
+CONFIG_AIROXR_WATCHDOG_TASKS=4
+CONFIG_AIROXR_MSG_DEFAULT_CAPACITY=16

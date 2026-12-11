@@ -70,9 +70,14 @@ add_library(airoxr_core
     core/src/transport.cpp
     core/src/watchdog.cpp
     core/src/zenoh_transport.cpp
-    core/src/linux/hal.cpp
-    core/src/linux/pal.cpp)
+    core/src/linux/hal.cpp)
 add_library(airoxr::core ALIAS airoxr_core)
+if(CONFIG_AIROXR_PAL_COOPERATIVE)
+    # No threads: the ESP8266's configuration, tested here with the host's port.
+    target_sources(airoxr_core PRIVATE core/src/coop/pal.cpp core/src/coop/port_posix.cpp)
+else()
+    target_sources(airoxr_core PRIVATE core/src/linux/pal.cpp)
+endif()
 add_dependencies(airoxr_core airoxr_core_msgs)
 target_include_directories(airoxr_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
@@ -104,11 +109,34 @@ if(CONFIG_AIROXR_TRANSPORT_ZENOH)
         URL_HASH SHA256=e862b5faecdc97c1c35de2c38fe4125887dccd582bd975352bf67e1a900fcb19
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         SYSTEM)
+    if(CONFIG_AIROXR_PAL_COOPERATIVE)
+        # The board's zenoh-pico options (ports/esp8266): one thread, TCP
+        # client only, small buffers. Reads wait at most 1 ms, so polling
+        # never stalls the cooperative loop (the handshake retries until its
+        # own deadline).
+        set(Z_FEATURE_MULTI_THREAD 0 CACHE STRING "" FORCE)
+        set(Z_FEATURE_QUERY 0 CACHE STRING "" FORCE)
+        set(Z_FEATURE_QUERYABLE 0 CACHE STRING "" FORCE)
+        set(Z_FEATURE_SCOUTING 0 CACHE STRING "" FORCE)
+        set(Z_FEATURE_LINK_UDP_MULTICAST 0 CACHE STRING "" FORCE)
+        set(Z_FEATURE_LINK_UDP_UNICAST 0 CACHE STRING "" FORCE)
+        set(Z_FEATURE_MULTICAST_TRANSPORT 0 CACHE STRING "" FORCE)
+        set(Z_FEATURE_UNICAST_PEER 0 CACHE STRING "" FORCE)
+        set(BATCH_UNICAST_SIZE 1024 CACHE STRING "" FORCE)
+        set(FRAG_MAX_SIZE 1024 CACHE STRING "" FORCE)
+        set(Z_CONFIG_SOCKET_TIMEOUT 1 CACHE STRING "" FORCE)
+    endif()
     set(BUILD_SHARED_LIBS OFF)
     set(BUILD_EXAMPLES OFF)
     set(BUILD_TOOLS OFF)
     set(BUILD_TESTING OFF)
     FetchContent_MakeAvailable(zenohpico)
+    if(CONFIG_AIROXR_PAL_COOPERATIVE)
+        # zenoh-pico 1.10.2 builds itself with -Werror, and with features
+        # turned off some of its own helpers go unused. Its warnings stay
+        # visible but do not fail the build; Core keeps -Werror.
+        target_compile_options(zenohpico_static PRIVATE -Wno-error)
+    endif()
     target_link_libraries(airoxr_core PUBLIC zenohpico::lib)
 endif()
 

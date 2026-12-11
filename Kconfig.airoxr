@@ -77,6 +77,24 @@ config AIROXR_WATCHDOG_TASKS
 	range 1 64
 	default 8
 
+config AIROXR_PAL_COOPERATIVE
+	bool "Cooperative platform layer (no threads)"
+	depends on !AIROXR_ON_ZEPHYR
+	help
+	  For targets without threads, such as the ESP8266 under Espressif's
+	  Arduino core. Periodic tasks run when the application calls
+	  pal::run_due() (and during pal::sleep_ns()), one at a time; mutexes
+	  do nothing. The task watchdog still catches a task that is skipped
+	  or stops feeding, but a task that never returns blocks every task,
+	  so the chip's own hardware watchdog is the backstop. Host builds use
+	  it through the nano-coop preset, to test the same code path.
+
+config AIROXR_PAL_COOP_TASKS
+	int "Periodic tasks the cooperative platform layer can run"
+	depends on AIROXR_PAL_COOPERATIVE
+	range 1 64
+	default 8
+
 config AIROXR_PAL_TASK_STACK_SIZE
 	int "Stack size of each periodic task thread (bytes)"
 	depends on AIROXR_ON_ZEPHYR
@@ -150,6 +168,16 @@ config AIROXR_ZENOH_LOCATOR
 	help
 	  Nodes run in client mode and connect here; rmw_zenoh's router
 	  (rmw_zenohd) listens on tcp/7447 by default.
+
+config AIROXR_ZENOH_POLL_MS
+	int "How often the cooperative build services the Zenoh session (ms)"
+	depends on AIROXR_TRANSPORT_ZENOH && AIROXR_PAL_COOPERATIVE
+	range 1 1000
+	default 5
+	help
+	  Without threads, zenoh-pico is built single-threaded and the
+	  transport reads, keeps the lease alive and reconnects from a
+	  periodic task with this period.
 
 endmenu
 

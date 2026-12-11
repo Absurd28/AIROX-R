@@ -6,6 +6,10 @@
 //
 // Built only with CONFIG_AIROXR_TRANSPORT_ZENOH. zenoh-pico's types stay in
 // zenoh_transport.cpp; this header does not include them.
+//
+// With the cooperative PAL (no threads), zenoh-pico is built single-threaded
+// and open() starts a periodic task that calls poll(): it reads, keeps the
+// lease alive and reconnects. Subscription callbacks then run inside poll().
 #pragma once
 
 #include "airoxr/config.h"
@@ -17,6 +21,7 @@
 #include <cstdint>
 
 #include "airoxr/fixed.hpp"
+#include "airoxr/pal.hpp"
 #include "airoxr/transport.hpp"
 
 namespace airoxr {
@@ -43,11 +48,17 @@ class ZenohTransport final : public Transport {
 
     Status<TransportError> publish(const char* key, Span<const std::uint8_t> payload,
                                    Span<const std::uint8_t> attachment) noexcept override;
-    /// fn runs on zenoh-pico's receive thread, one sample at a time.
+    /// fn runs on zenoh-pico's receive thread (cooperative PAL: inside
+    /// poll()), one sample at a time.
     Status<TransportError> subscribe(const char* key_expr, SampleFn fn,
                                      void* ctx) noexcept override;
     Status<TransportError> declare_token(const char* key) noexcept override;
     [[nodiscard]] const char* session_id() const noexcept override { return zid_.c_str(); }
+
+    /// Service the session once: read what has arrived, send keep-alives,
+    /// reconnect. Only needed (and only does something) when zenoh-pico is
+    /// single-threaded; open() already runs it from a periodic task then.
+    void poll() noexcept;
 
     /// Samples dropped on receive because they were larger than the MTU.
     [[nodiscard]] std::uint32_t dropped() const noexcept { return dropped_; }
@@ -63,6 +74,10 @@ class ZenohTransport final : public Transport {
     static constexpr std::size_t kStateSize = 1024;
 
     State& state() noexcept;
+#ifdef CONFIG_AIROXR_PAL_COOPERATIVE
+    static void poll_task(void* self) noexcept;
+    pal::PeriodicTask poller_;
+#endif
 
     alignas(std::max_align_t) std::array<unsigned char, kStateSize> storage_{};
     bool open_ = false;

@@ -59,10 +59,11 @@ add_test(NAME sim_unit
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/run_sim_unit.sh" "${Python3_EXECUTABLE}")
 set_tests_properties(sim_unit PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 
-# Expected name comes from the defconfig's file name (edge_defconfig -> "edge"),
-# independently of what Kconfig produced, so the test catches a mismatch.
+# Expected name comes from the defconfig's file name (edge_defconfig -> "edge",
+# nano_coop_defconfig -> "nano"), independently of what Kconfig produced, so
+# the test catches a mismatch.
 get_filename_component(_defconfig_name "${AIROXR_DEFCONFIG}" NAME)
-string(REGEX REPLACE "_defconfig$" "" _expected_variant "${_defconfig_name}")
+string(REGEX REPLACE "_.*$" "" _expected_variant "${_defconfig_name}")
 target_compile_definitions(test_variant PRIVATE AIROXR_EXPECTED_VARIANT="${_expected_variant}")
 
 # Cross-check CDR bytes against rosbags (an independent Python implementation).

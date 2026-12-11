@@ -95,11 +95,80 @@ void test_periodic_task() {
     g_task.stop();  // harmless when stopped
 }
 
+#ifdef CONFIG_AIROXR_PAL_COOPERATIVE
+// The cooperative PAL: tasks run only from run_due() (or sleep_ns()), never
+// re-enter themselves, and skip missed periods instead of catching up.
+struct Slow {
+    int runs = 0;
+    int others_seen = 0;  // runs of g_fast seen while this task slept
+};
+Counter g_fast_counter;
+pal::PeriodicTask g_slow_task;
+pal::PeriodicTask g_fast_task;
+Slow g_slow;
+
+void slow_run(void* ctx) noexcept {
+    auto* s = static_cast<Slow*>(ctx);
+    ++s->runs;
+    const int before = g_fast_counter.runs;
+    pal::sleep_ns(35 * kMs);  // overruns its 10 ms period
+    s->others_seen += g_fast_counter.runs - before;
+}
+
+void test_cooperative() {
+    // Nothing runs until something calls run_due().
+    Counter idle;
+    pal::PeriodicTask t;
+    CHECK(t.start("idle", 10 * kMs, count_run, &idle));
+    const std::int64_t t0 = pal::monotonic_ns();
+    while (pal::monotonic_ns() - t0 < 30 * kMs) {
+    }
+    CHECK(idle.runs == 0);
+    // Late by three periods: it runs, and (as with threads) the next run
+    // starts at once instead of making up the missed ones.
+    CHECK(pal::run_due() == 0);
+    CHECK(idle.runs == 1);
+    (void)pal::run_due();
+    CHECK(idle.runs == 2);
+    CHECK(pal::run_due() > 0);  // back on schedule: the next is a period away
+    CHECK(idle.runs == 2);
+    t.stop();
+    pal::sleep_ns(30 * kMs);
+    CHECK(idle.runs == 2);  // stopped tasks never run
+
+    // A task that sleeps lets others run, but is not entered again itself.
+    CHECK(g_slow_task.start("slow", 10 * kMs, slow_run, &g_slow));
+    CHECK(g_fast_task.start("fast", 5 * kMs, count_run, &g_fast_counter));
+    pal::sleep_ns(200 * kMs);
+    g_slow_task.stop();
+    g_fast_task.stop();
+    // 200 ms of 35 ms runs, back to back: about 6, never the 20 a 10 ms
+    // period would give if missed periods were made up.
+    CHECK(g_slow.runs >= 3 && g_slow.runs <= 7);
+    CHECK(g_slow.others_seen >= 3 * g_slow.runs);
+    CHECK(g_fast_counter.runs >= 25);
+
+    // The table has room for CONFIG_AIROXR_PAL_COOP_TASKS tasks.
+    std::array<pal::PeriodicTask, CONFIG_AIROXR_PAL_COOP_TASKS + 1> many;
+    std::array<Counter, CONFIG_AIROXR_PAL_COOP_TASKS + 1> counters;
+    for (std::size_t i = 0; i < CONFIG_AIROXR_PAL_COOP_TASKS; ++i) {
+        CHECK(many.at(i).start("many", 10 * kMs, count_run, &counters.at(i)));
+    }
+    CHECK(!many.back().start("one-too-many", 10 * kMs, count_run, &counters.back()));
+    for (auto& task : many) {
+        task.stop();
+    }
+}
+#endif
+
 }  // namespace
 
 AIROXR_TEST_MAIN(pal) {
     test_clocks_and_sleep();
     test_random_bytes();
     test_periodic_task();
+#ifdef CONFIG_AIROXR_PAL_COOPERATIVE
+    test_cooperative();
+#endif
     return airoxr::test::finish("test_pal");
 }

@@ -7,6 +7,11 @@
 
 #include <new>
 
+#ifdef CONFIG_AIROXR_PAL_COOPERATIVE
+static_assert(Z_FEATURE_MULTI_THREAD == 0,
+              "the cooperative PAL has no threads: build zenoh-pico with Z_FEATURE_MULTI_THREAD=0");
+#endif
+
 namespace airoxr {
 
 struct ZenohTransport::State {
@@ -104,13 +109,46 @@ Status<TransportError> ZenohTransport::open(const char* locator) noexcept {
         z_drop(z_move(text));
     }
     open_ = true;
+#ifdef CONFIG_AIROXR_PAL_COOPERATIVE
+    if (!poller_.start("zenoh", static_cast<std::int64_t>(CONFIG_AIROXR_ZENOH_POLL_MS) * 1000000,
+                       &ZenohTransport::poll_task, this)) {
+        close();
+        return make_error(TransportError::kBackend);
+    }
+#endif
     return Ok{};
 }
+
+void ZenohTransport::poll() noexcept {
+#if Z_FEATURE_MULTI_THREAD == 0
+    // Executor steps per poll: enough for a read plus a due lease or
+    // keep-alive task, few enough that one poll stays short.
+    constexpr int kSpinsPerPoll = 4;
+    if (!open_) {
+        return;
+    }
+    const z_loaned_session_t* session = z_loan(state().session);
+    for (int i = 0; i < kSpinsPerPoll; ++i) {
+        if (!zp_spin_once(session)) {
+            break;
+        }
+    }
+#endif
+}
+
+#ifdef CONFIG_AIROXR_PAL_COOPERATIVE
+void ZenohTransport::poll_task(void* self) noexcept {
+    static_cast<ZenohTransport*>(self)->poll();
+}
+#endif
 
 void ZenohTransport::close() noexcept {
     if (!open_) {
         return;
     }
+#ifdef CONFIG_AIROXR_PAL_COOPERATIVE
+    poller_.stop();
+#endif
     State& s = state();
     for (std::size_t i = 0; i < s.token_count; ++i) {
         z_drop(z_move(s.tokens.at(i)));

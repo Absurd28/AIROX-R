@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [nano, edge, server, space, air]
+        variant: [nano, nano-coop, edge, server, space, air]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -48,8 +48,10 @@ jobs:
         run: |
           cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
           cmake --build --preset edge-host
+          cmake --preset nano-coop-host -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build --preset nano-coop-host
       - name: clang-format and clang-tidy
-        run: scripts/lint.sh build/edge-host
+        run: scripts/lint.sh build/edge-host build/nano-coop-host
 
   zephyr:
     name: zephyr (native_sim, qemu_cortex_m3)
