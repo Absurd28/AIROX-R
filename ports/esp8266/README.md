@@ -275,6 +275,7 @@ Results on the real board (11 December 2026, zenohd in WSL):
 | LED | refused when disarmed (logged `deny nano/led-on led not-armed`); on when armed, read back from the pin and seen lit |
 | Router stopped for 60 s, then restarted | LAN site 44 of 44 answered while it was down (slowest 2.2 s); rejoined 8 s after the restart; subscriptions worked again |
 | 30-minute soak, 1 request/s | 1,782 requests, **0 errors, 0 restarts**; `/diagnostics` gaps 0.87–1.10 s; free heap 6.5–9.1 KB; largest free block 4.4 KB throughout |
+| 30-minute soak of the final build (`d3572c5`), 1 request/s | 1,776 requests, **0 errors, 0 restarts**; `/diagnostics` gaps 0.15–1.85 s; free heap 6.2 KB and up; largest free block 5.0 KB and up. The boot before it restarted itself (see Known issues). |
 
 Memory, measured on the board:
 
@@ -284,7 +285,7 @@ Memory, measured on the board:
 | Bus objects | 6,800 |
 | Opening the Zenoh session | about 8,200 |
 | Starting the node (declarations, liveliness tokens) | about 9,600 |
-| Free heap once connected | about 9,000; largest block 4.4–5.7 KB |
+| Free heap once connected | about 9,000; largest block 4.0–5.7 KB, depending on the boot |
 | Loop stack peak | 5,344 of 6,144 (checking a token's signature) |
 
 ## Test results
@@ -322,13 +323,12 @@ dead board connection making every visitor wait 10 s.
 
 ## Known issues
 
-- **The bus build's memory margins are thin.** Its largest free block is
-  4.4–5.7 KB, depending on the boot, and the health policy restarts the
-  board under 4 KB. Its loop stack peaks at 5.3 KB of 6 KB. More topics or
-  features could outgrow either margin.
-- **The bus build's 30-minute soak ran on the build just before its last two
-  changes** (TCP back-off, and the LED on GPIO2). The final bus build
-  passed the LED and router checks but has not had its own soak.
+- **The bus build does not fit on every boot.** Once connected, its largest
+  free block was 4.0–5.7 KB, depending on the boot (on the same firmware).
+  The health policy restarts the board under 4,096 B. On one boot in four
+  it came up at 4,000 B and restarted itself after 80 s. The next boot came
+  up at 5.7 KB and passed a 30-minute soak. Its loop stack peaks at 5.3 KB
+  of 6 KB. More topics or features would make both worse.
 - **The bus build is not on the public board.** The board runs the web
   build, 0.1.1. The 0.2.0 web build adds the `build` and `bus` fields to
   `/api/status`, but has not been installed yet.
