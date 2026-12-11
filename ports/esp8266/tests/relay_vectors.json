@@ -1,0 +1,47 @@
+{
+  "comment": "Shared by tests/test_web.cpp (same bytes) and relay/test. Regenerate with scripts/make_relay_vectors.py.",
+  "challenge": {
+    "hex": "1001000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "version": 1,
+    "nonce": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+  },
+  "request": {
+    "hex": "12040302010101062f612e63737303227822",
+    "id": 16909060,
+    "method": "HEAD",
+    "gzip": true,
+    "path": "/a.css",
+    "if_none_match": "\"x\""
+  },
+  "auth": {
+    "hex": "01a0a1a2a3a4a5a6a7a8a9aaabacadaeafa0a1a2a3a4a5a6a7a8a9aaabacadaeafa0a1a2a3a4a5a6a7a8a9aaabacadaeafa0a1a2a3a4a5a6a7a8a9aaabacadaeaf05302e312e30",
+    "signature": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafa0a1a2a3a4a5a6a7a8a9aaabacadaeafa0a1a2a3a4a5a6a7a8a9aaabacadaeafa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+    "firmware": "0.1.0"
+  },
+  "resp_head": {
+    "hex": "02070000003001010302010008746578742f63737303226522",
+    "id": 7,
+    "status": 304,
+    "gzip": true,
+    "length": 66051,
+    "content_type": "text/css",
+    "etag": "\"e\""
+  },
+  "resp_body": {
+    "hex": "030700000068656c6c6f",
+    "id": 7,
+    "body": "hello"
+  },
+  "resp_end": {
+    "hex": "0407000000",
+    "id": 7
+  },
+  "ecdsa": {
+    "test_key_only": true,
+    "public_key": "04976c84db18bddb2c8826f6d38b6187be58c557491199d795fa0d5c5852afe2e40dbaa5b70560e30dea895630bcfae9c89503bce01201c9bec448f341f024eeda",
+    "private_scalar": "eae77f954d171efa789e02464cf670792137e6fa645a036fd69b3afacc344222",
+    "nonce": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "signed_message": "6169726f78722d72656c61792d7631000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "signature": "a2e3883731a7d53d1792449b01c3b6cbc9b45e5bd87cfe6a34b7df24dc06471946c097d741d023f8a9c997875a28b2d8ffb5f4d2ab186889dd9ade6faec83146"
+  }
+}

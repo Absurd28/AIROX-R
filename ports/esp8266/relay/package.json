@@ -1,0 +1,16 @@
+{
+  "name": "airoxr-nano-lite-relay",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "vitest run",
+    "e2e": "node test/e2e.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  }
+}

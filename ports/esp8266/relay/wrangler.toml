@@ -1,0 +1,21 @@
+# Cloudflare Worker + Durable Object that puts the ESP8266 on the public internet.
+# Deploy: npx wrangler deploy   (after `npx wrangler login`)
+name = "aryan-portfolio"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+# The board's public key: run `key` on its serial shell after the relay URL is
+# set, and paste the hex here. Public, not a secret. Empty = nobody can connect.
+DEVICE_PUBKEY = "04b97456385146eb7f0f92d1a38ad5306c31aa30f945d55daedd3fa009b73038800908637a3668c6871757761cd3bcac2b204c8a20416a01775b03732a73350a1e"
+
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "DeviceRelay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DeviceRelay"]
+
+[observability]
+enabled = true
