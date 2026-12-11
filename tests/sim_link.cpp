@@ -65,6 +65,9 @@ int main(int argc, char** argv) {
     CHECK(wait_ready(left, 5'000'000'000));
     CHECK(wait_ready(right, 1'000'000'000));
     CHECK(wait_ready(imu, 1'000'000'000));
+    // The first samples can come while the rover is still settling onto its
+    // wheels (the simulator may have just started); read once it is at rest.
+    pal::sleep_ns(500'000'000);
     auto at_rest = imu.read();
     CHECK(at_rest.has_value() && std::fabs(at_rest.value().accel.at(2) - 9.81) < 0.3);
 
