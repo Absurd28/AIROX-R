@@ -112,9 +112,12 @@ if(CONFIG_AIROXR_TRANSPORT_ZENOH)
     target_link_libraries(airoxr_core PUBLIC zenohpico::lib)
 endif()
 
-# Example apps (the Linux half of the two-tier check, tests/integration).
+# Apps: pong_linux (the Linux half of the two-tier check), base_controller and
+# teleop_cli (the simulated drive, tests/integration/sim_drive.sh).
 if(CONFIG_AIROXR_TRANSPORT_ZENOH)
     add_subdirectory(apps/pong_linux)
+    add_subdirectory(apps/base_controller/linux)
+    add_subdirectory(apps/teleop_cli)
 endif()
 
 if(AIROXR_BUILD_TESTS)

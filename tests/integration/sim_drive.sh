@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Phase 2a check: drive the simulated rover through Core.
+#
+# zenohd, the MuJoCo simulator (sim/airoxr_sim.py), apps/base_controller and
+# apps/teleop_cli. Distances come from MuJoCo's ground-truth pose, not from
+# the controller. Passes when:
+#   1. disarmed, a /cmd_vel is refused, logged, and the rover does not move
+#   2. arming with a signed token is allowed and logged
+#   3. a 5 m/s command is refused (outside-envelope) and the rover does not move
+#   4. 2 s at 0.3 m/s moves the rover 0.4-0.8 m with less than 10 degrees of yaw
+#   5. when commands stop, the wheels stop within 0.5 s (deadman)
+#   6. angular.z turns it
+#   7. a starved control loop trips the watchdog: the wheels stop, the base
+#      disarms, and a later command is refused
+#
+#   tests/integration/sim_drive.sh [--zephyr] [host-build-dir]
+#
+# --zephyr runs base_controller's Zephyr build (mps2/an385 in QEMU) instead
+# of the Linux build. Needs: a host build with the Zenoh transport (default
+# build/edge-host), python with requirements-sim.txt and requirements-dev.txt
+# (AIROXR_PYTHON, default python3), scripts/get-zenohd.sh, and for --zephyr
+# scripts/zephyr-setup.sh.
+set -euo pipefail
+
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+TARGET=linux
+if [ "${1:-}" = "--zephyr" ]; then
+    TARGET=zephyr
+    shift
+fi
+BUILD="${1:-$AIROXR_REPO/build/edge-host}"
+PY="${AIROXR_PYTHON:-python3}"
+ZENOHD="${AIROXR_ZENOHD:-$HOME/.cache/airoxr-zenohd/zenohd}"
+PORT="${AIROXR_TEST_PORT:-7447}"
+LOCATOR="tcp/127.0.0.1:$PORT"
+LOGS="$(mktemp -d)"
+export AIROXR_ZENOH_LOCATOR="$LOCATOR"
+
+pids=()
+cleanup() {
+    [ "$TARGET" = zephyr ] && airoxr_stop_base
+    for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+    wait 2>/dev/null || true
+}
+trap cleanup EXIT
+
+say() { echo "sim_drive: $*"; }
+fail() {
+    say "FAILED: $*"
+    for f in "$LOGS"/base.log "$LOGS"/sim.log; do
+        [ -f "$f" ] && { echo "--- $f"; tail -40 "$f"; }
+    done
+    exit 1
+}
+
+pose() { "$PY" "$AIROXR_REPO/sim/sim_pose.py" --connect "$LOCATOR"; }
+# moved "x0 y0 yaw0" "x1 y1 yaw1" -> forward distance along the start heading
+moved() { "$PY" -c 'import math,sys
+a=list(map(float,sys.argv[1].split())); b=list(map(float,sys.argv[2].split()))
+print("%.4f" % ((b[0]-a[0])*math.cos(a[2])+(b[1]-a[1])*math.sin(a[2])))' "$1" "$2"; }
+dist() { "$PY" -c 'import math,sys
+a=list(map(float,sys.argv[1].split())); b=list(map(float,sys.argv[2].split()))
+print("%.4f" % math.hypot(b[0]-a[0], b[1]-a[1]))' "$1" "$2"; }
+dyaw() { "$PY" -c 'import math,sys
+a=float(sys.argv[1].split()[2]); b=float(sys.argv[2].split()[2])
+print("%.4f" % math.degrees(math.atan2(math.sin(b-a), math.cos(b-a))))' "$1" "$2"; }
+lt() { "$PY" -c 'import sys; sys.exit(0 if abs(float(sys.argv[1])) < float(sys.argv[2]) else 1)' "$1" "$2"; }
+between() { "$PY" -c 'import sys; sys.exit(0 if float(sys.argv[2]) <= float(sys.argv[1]) <= float(sys.argv[3]) else 1)' "$1" "$2" "$3"; }
+logged() { grep -aq "log: $1" "$LOGS/base.log"; }
+count() { grep -ac "log: $1" "$LOGS/base.log" || true; }
+teleop() { "$TELEOP" "$@" >> "$LOGS/teleop.log" 2>&1; }
+
+say "building base_controller and teleop_cli in $BUILD"
+{ cmake "$BUILD" && cmake --build "$BUILD" --target base_controller teleop_cli; } \
+    > "$LOGS/build.log" 2>&1 || { cat "$LOGS/build.log"; exit 1; }
+TELEOP="$BUILD/apps/teleop_cli/teleop_cli"
+
+say "making an operator key"
+"$PY" "$AIROXR_REPO/scripts/airoxr-token.py" keygen --out "$LOGS/operator.key" > "$LOGS/operator.pub"
+OPERATOR_KEY="$(cat "$LOGS/operator.pub")"
+token() {
+    "$PY" "$AIROXR_REPO/scripts/airoxr-token.py" sign --key "$LOGS/operator.key" --key-id 1 \
+        --action base/arm --target base --ttl 60
+}
+
+if [ "$TARGET" = zephyr ]; then
+    say "building base_controller for $AIROXR_PING_BOARD"
+    airoxr_build_base "tcp/$AIROXR_GUEST_HOST:$PORT" "$OPERATOR_KEY" "$LOGS/base-build.log"
+fi
+
+say "starting zenohd on $LOCATOR"
+"$ZENOHD" --listen "$LOCATOR" --no-multicast-scouting --cfg 'scouting/gossip/enabled:false' \
+    > "$LOGS/zenohd.log" 2>&1 &
+pids+=($!)
+airoxr_wait_port "$PORT" || fail "zenohd did not start"
+
+say "starting the simulator"
+"$PY" "$AIROXR_REPO/sim/airoxr_sim.py" --connect "$LOCATOR" > "$LOGS/sim.log" 2>&1 &
+pids+=($!)
+pose > /dev/null || fail "no pose from the simulator"
+
+say "starting base_controller ($TARGET)"
+if [ "$TARGET" = zephyr ]; then
+    airoxr_run_base "$LOGS/base.log" "$PY"
+else
+    AIROXR_OPERATOR_KEY="$OPERATOR_KEY" "$BUILD/apps/base_controller/linux/base_controller" \
+        --fault-injection > "$LOGS/base.log" 2>&1 &
+    pids+=($!)
+fi
+for _ in $(seq 600); do
+    grep -aq "base_controller: ready" "$LOGS/base.log" && break
+    grep -aq "base_controller: refused\|cannot" "$LOGS/base.log" && fail "base_controller did not start"
+    sleep 0.1
+done
+grep -aq "base_controller: ready" "$LOGS/base.log" || fail "base_controller is not ready"
+
+say "1. disarmed: a command is refused and the rover stays put"
+p0="$(pose)"
+teleop drive 0.3 0 1 || fail "teleop drive"
+sleep 0.5
+p1="$(pose)"
+logged "deny base/drive base not-armed" || fail "no refusal in the log"
+d="$(dist "$p0" "$p1")"
+lt "$d" 0.01 || fail "the rover moved $d m while disarmed"
+say "   refused and logged; moved $d m"
+
+say "2. arm with a signed token"
+teleop arm "$(token)" || fail "teleop arm"
+sleep 0.5
+logged "allow base/arm base" || fail "arming was not allowed"
+
+say "3. a 5 m/s command is refused"
+teleop drive 5.0 0 1 || fail "teleop drive"
+sleep 0.5
+p2="$(pose)"
+logged "deny base/drive base outside-envelope" || fail "no outside-envelope refusal"
+d="$(dist "$p1" "$p2")"
+lt "$d" 0.01 || fail "the rover moved $d m on a refused command"
+say "   refused and logged; moved $d m"
+
+say "4. 2 s at 0.3 m/s"
+p3="$(pose)"
+teleop drive 0.3 0 2 || fail "teleop drive"
+t_end="$(date +%s.%N)"
+sleep 0.7
+p4="$(pose)"
+fwd="$(moved "$p3" "$p4")"
+yaw="$(dyaw "$p3" "$p4")"
+say "   moved $fwd m forward, yaw $yaw deg"
+between "$fwd" 0.4 0.8 || fail "moved $fwd m, expected 0.4-0.8 m"
+lt "$yaw" 10 || fail "yawed $yaw degrees"
+
+say "5. deadman: stopped within 0.5 s of the last command"
+sleep 0.8
+p5="$(pose)"
+d="$(dist "$p4" "$p5")"
+lt "$d" 0.005 || fail "still moving ($d m) 0.7 s after the last command"
+logged "deny health/deadman base no-command" || fail "no deadman entry in the log"
+say "   moved $d m between 0.7 s and 1.5 s after the last command"
+
+say "6. angular.z turns it"
+p6="$(pose)"
+teleop drive 0 1.0 1.5 || fail "teleop drive"
+sleep 0.7
+p7="$(pose)"
+yaw="$(dyaw "$p6" "$p7")"
+d="$(dist "$p6" "$p7")"
+say "   turned $yaw deg, moved $d m"
+between "$yaw" 30 180 || fail "turned $yaw degrees, expected a left turn"
+
+say "7. a starved control loop trips the watchdog"
+teleop drive 0.3 0 3 &
+drive_pid=$!
+sleep 1.5
+teleop fault stall_ms=400 || fail "teleop fault"
+wait "$drive_pid" || true
+sleep 0.8
+p8="$(pose)"
+sleep 0.5
+p9="$(pose)"
+logged "deny health/watchdog base/control missed-deadline" || fail "no watchdog trip in the log"
+d="$(dist "$p8" "$p9")"
+lt "$d" 0.005 || fail "still moving ($d m) after the watchdog trip"
+before="$(count "deny base/drive base not-armed")"
+teleop drive 0.3 0 1 || fail "teleop drive"
+sleep 0.5
+p10="$(pose)"
+d="$(dist "$p9" "$p10")"
+lt "$d" 0.01 || fail "moved $d m after the trip without re-arming"
+[ "$(count "deny base/drive base not-armed")" -gt "$before" ] || fail "no refusal after the trip"
+say "   tripped, stopped and disarmed; a later command was refused"
+
+say "passed ($TARGET)"

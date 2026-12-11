@@ -165,6 +165,52 @@ config AIROXR_HAL_MAX_DEVICES
 
 endmenu
 
+menu "Base controller (apps/base_controller)"
+
+config AIROXR_BASE_MAX_LINEAR_MM_S
+	int "Safety envelope: largest forward or reverse speed (mm/s)"
+	range 1 5000
+	default 500
+	help
+	  A /cmd_vel with a faster linear.x is refused by the permission
+	  broker (outside-envelope), logged, and the wheels are stopped.
+
+config AIROXR_BASE_MAX_ANGULAR_MRAD_S
+	int "Safety envelope: largest turn rate (mrad/s)"
+	range 1 20000
+	default 3000
+
+config AIROXR_BASE_DEADMAN_MS
+	int "Stop when no /cmd_vel has arrived for this long (ms)"
+	range 50 5000
+	default 500
+
+config AIROXR_BASE_OPERATOR_KEY
+	string "Operator public key (Ed25519, 64 hex digits, key id 1)"
+	default ""
+	help
+	  The key whose signed confirmations may arm the base. Empty: no key is
+	  trusted and the base can never be armed. scripts/airoxr-token.py
+	  keygen prints one. The Linux build also reads AIROXR_OPERATOR_KEY.
+
+config AIROXR_BASE_SNTP_SERVER
+	string "SNTP server for the wall clock (Zephyr; addr[:port])"
+	default ""
+	help
+	  Tokens expire by wall-clock time, and a Zephyr node's clock starts
+	  at 0, so the Zephyr build sets it from this server at start-up.
+	  Empty: the clock is not set and tokens are refused.
+
+config AIROXR_BASE_FAULT_INJECTION
+	bool "Accept test faults on /base/fault"
+	default n
+	help
+	  For the integration checks only: a std_msgs/String "stall_ms=N" on
+	  /base/fault makes one control period take N ms, which must trip the
+	  task watchdog and stop the wheels. Leave off on a real robot.
+
+endmenu
+
 menu "Assistant (AIRA-R)"
 	depends on AIROXR_VARIANT_EDGE || AIROXR_VARIANT_SERVER || AIROXR_VARIANT_AIR
 

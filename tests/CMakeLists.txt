@@ -29,6 +29,11 @@ foreach(name IN ITEMS test_result test_action test_variant test_cdr test_msgs
     add_test(NAME ${name} COMMAND ${name})
 endforeach()
 
+# apps/base_controller's control logic, with fake devices.
+airoxr_test_target(test_base_controller)
+target_sources(test_base_controller PRIVATE "${PROJECT_SOURCE_DIR}/apps/base_controller/src/controller.cpp")
+add_test(NAME test_base_controller COMMAND test_base_controller)
+
 # ZenohTransport against a real router. zenohd 1.10.2 (the standalone release
 # zip) is looked for in ~/.cache/airoxr-zenohd; without it the test is skipped.
 if(CONFIG_AIROXR_TRANSPORT_ZENOH)
