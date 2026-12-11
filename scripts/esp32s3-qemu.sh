@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # The ESP32-S3 Nano in Espressif's QEMU (esp32s3_devkitc/esp32s3/procpu/qemu).
-# QEMU emulates the S3's UARTs, GPIO, timers, flash and RNG, but not Wi-Fi,
-# PWM (LEDC) or the pulse counter, and its timing is not real time.
+# QEMU emulates the S3's UARTs, timers, flash and RNG, but not Wi-Fi, PWM
+# (LEDC) or the pulse counter; its GPIO model ignores outputs and reads inputs
+# as 0, and its timing is not real time.
 #
 #   scripts/esp32s3-qemu.sh test
 #       Build Core's Zephyr tests for the S3 with twister, then boot each image

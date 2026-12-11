@@ -12,15 +12,17 @@ It follows the ideas of [AIRUX](https://github.com/Absurd28/AIRUX_OS): an
 assistant that confirms before risky actions, does not act on things that
 are not there, and checks the result before saying it is done.
 
-> **Status: Phase 2b (Nano Lite on the bus).** Core has a node API, a
+> **Status: Phase 2c (the ESP32-S3 Nano, emulated).** Core has a node API, a
 > Zenoh transport that ROS 2 (`rmw_zenoh`) understands, a permission broker
 > with signed confirmation tokens, a hash-chained action log, a task
 > watchdog, and a device layer over Zephyr's and Linux's own driver
-> frameworks. A base controller drives a simulated rover (MuJoCo) from Linux
-> or from an emulated Cortex-M3 (QEMU), and stock ROS 2 tools drive it too.
-> Nano Lite, an ESP8266, joins the same bus. It is the only real board so
-> far, and nothing has run on a real robot. AIROX-R is not certified for any
-> safety use.
+> frameworks. A base controller drives a simulated rover (MuJoCo) from Linux,
+> from an emulated Cortex-M3 or from an emulated ESP32-S3 (QEMU), and stock
+> ROS 2 tools drive it too. The emulated S3 also takes signed firmware
+> updates over the bus, and MCUboot rolls back an image that fails its
+> self-test. Nano Lite, an ESP8266, joins the same bus. It is the only real
+> board so far, and nothing has run on a real robot. AIROX-R is not
+> certified for any safety use.
 
 ## Variants
 
@@ -59,8 +61,8 @@ configuration: no threads, and single-threaded Zenoh. Host presets build Core wi
 configuration and run the tests on your machine. They include a check that
 the CDR bytes Core produces are identical to those of
 [rosbags](https://gitlab.com/ternaris/rosbags), an independent ROS 2
-implementation. Board presets (for example ESP32-S3) come after the
-simulator checks.
+implementation. Zephyr boards are built with west: see
+[Zephyr](#zephyr) and [The ESP32-S3 Nano, emulated](#the-esp32-s3-nano-emulated).
 
 Edge, Server and Air builds include the Zenoh transport: configuring fetches
 zenoh-pico 1.10.2 (checked against a pinned SHA-256). Its test,
@@ -185,6 +187,38 @@ The ESP8266 cannot hold the public relay and the bus at once, so the bus is
 a separate build. The board's results and its thin memory margins are in
 [decision 6](docs/decisions/0006-nano-lite-on-the-bus.md).
 
+## The ESP32-S3 Nano, emulated
+
+There is no ESP32-S3 board yet, so the Nano runs in
+[Espressif's QEMU](https://github.com/espressif/qemu) as Zephyr's
+`esp32s3_devkitc/esp32s3/procpu/qemu`. QEMU has no Wi-Fi for it, so the S3
+reaches the Zenoh router over a UART: zenohd is built with its serial link,
+and the S3 takes its wall clock from the bus.
+
+```sh
+scripts/zephyr-setup.sh --sdk --esp32s3   # hal_espressif, mcuboot, the Xtensa toolchain, Espressif's QEMU
+scripts/get-zenohd.sh --serial            # zenohd 1.10.2 with its serial link (needs rustup)
+scripts/esp32s3-qemu.sh test              # Core's ztest suites on the S3
+tests/integration/two_tier.sh --esp32s3       # 10 ping/pongs, S3 <-> Linux
+tests/integration/ros2_interop.sh --esp32s3   # ROS 2 Lyrical receives the S3's /chatter
+tests/integration/sim_drive.sh --esp32s3      # base_controller on the S3 drives the rover
+tests/integration/ota_rollback.sh             # firmware updates under MCUboot
+```
+
+`apps/update_node` receives a firmware image over the bus. Installing it is a
+hazardous action that needs a signed token naming the image's SHA-256. The
+image is written to MCUboot's second slot, read back and hashed, and
+test-booted. It confirms itself only after a self-test (router reached, node
+announced), or MCUboot puts the previous image back. `apps/update_cli` sends
+images from the host. MCUboot's signing key is given at build time and is
+never kept in this repository.
+
+A Wi-Fi build of `apps/base_controller` for a real DevKitC is compiled in CI,
+but has never run. Its network and keys are given at build time. What QEMU
+does not cover (Wi-Fi, PWM, encoders, GPIO input, real-time timing), and the
+workarounds, are in
+[decision 7](docs/decisions/0007-esp32s3-emulated.md).
+
 ## Lint
 
 ```sh
@@ -200,7 +234,7 @@ The rules are in [docs/coding-guideline.md](docs/coding-guideline.md).
 | --- | --- |
 | `Kconfig`, `Kconfig.airoxr`, `configs/` | Feature options and one defconfig per variant |
 | `core/` | Core: node API, transports, broker, signed tokens, action log, watchdog, CDR, device layer, platform layer |
-| `apps/` | `base_controller` (Linux and Zephyr), `nano_node` (Nano Lite) and `teleop_cli`; `ping_zephyr` and `pong_linux` for the two-tier check |
+| `apps/` | `base_controller` (Linux and Zephyr), `nano_node` (Nano Lite), `update_node` (firmware updates under MCUboot), and the host tools `teleop_cli` and `update_cli`; `ping_zephyr` and `pong_linux` for the two-tier check; `common/` for code the Zephyr apps share |
 | `ports/esp8266/` | Nano Lite: the ESP8266 firmware (web and bus builds), its Cloudflare relay and its zenoh-pico platform |
 | `sim/` | MuJoCo rover model, the simulator served over Zenoh, and its tests |
 | `msgs/` | Message definitions in ROS 2 `.msg` syntax |
