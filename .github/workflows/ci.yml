@@ -106,6 +106,8 @@ jobs:
   esp32s3:
     name: ESP32-S3 (Espressif QEMU)
     runs-on: ubuntu-latest
+    # A hung emulator or ROS 2 tool once held this job for an hour.
+    timeout-minutes: 60
     env:
       AIROXR_ZEPHYR_REV: v4.5.0
     steps:
@@ -136,12 +138,14 @@ jobs:
           key: zenohd-serial-${{ hashFiles('scripts/get-zenohd.sh') }}
       - name: Build zenohd with the serial link, and the Linux side
         run: |
-          python -m pip install -r requirements-dev.txt
+          python -m pip install -r requirements-dev.txt -r requirements-sim.txt
           scripts/get-zenohd.sh --serial
           cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
-          cmake --build --preset edge-host --target pong_linux
+          cmake --build --preset edge-host --target pong_linux base_controller teleop_cli
       - name: Two-tier ping/pong, S3 over its UART
         run: tests/integration/two_tier.sh --esp32s3 build/edge-host
+      - name: Simulated drive (base_controller on the S3)
+        run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh --esp32s3 build/edge-host
       - name: Pull ros:lyrical-ros-base
         run: docker pull ros:lyrical-ros-base
       - name: ROS 2 receives /chatter from the S3

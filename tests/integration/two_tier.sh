@@ -53,7 +53,7 @@ airoxr_build_ping "$GUEST_LOCATOR" "$LOGS/ping-build.log"
 if [ "$AIROXR_TARGET" = esp32s3 ]; then
     say "booting the ESP32-S3 in QEMU, paused"
     airoxr_s3_start "$AIROXR_PING_BUILD" "$LOGS/ping.log"
-    SERIAL_LISTEN=(--listen "serial/$AIROXR_S3_PTY#baudrate=115200")
+    SERIAL_LISTEN=(--listen "serial/$AIROXR_S3_PTY#baudrate=$AIROXR_S3_BAUD")
     say "UART1 is $AIROXR_S3_PTY"
 fi
 

@@ -36,8 +36,12 @@ cleanup() {
 }
 trap cleanup EXIT
 say() { echo "ros2_interop: $*"; }
+# Each ros2 command gets a hard limit: ros2 topic echo can ignore the SIGTERM
+# from timeout (CI once waited an hour for it), so KILL follows after 10 s,
+# and docker exec itself is bounded too.
 ros2() {
-    docker exec "$NAME" bash -c "source /opt/ros/lyrical/setup.bash && export RMW_IMPLEMENTATION=rmw_zenoh_cpp && $*"
+    timeout -k 10 120 docker exec "$NAME" bash -c \
+        "source /opt/ros/lyrical/setup.bash && export RMW_IMPLEMENTATION=rmw_zenoh_cpp && timeout -k 10 60 $*"
 }
 
 say "building ping_zephyr for $AIROXR_PING_BOARD (router $GUEST_LOCATOR)"
@@ -61,7 +65,7 @@ say "running ping_zephyr in QEMU"
 if [ "$AIROXR_TARGET" = esp32s3 ]; then
     airoxr_s3_start "$AIROXR_PING_BUILD" "$LOGS/ping.log"
     say "serial router on $AIROXR_S3_PTY, connected to rmw_zenohd on tcp/127.0.0.1:$PORT"
-    "$AIROXR_ZENOHD_SERIAL" --listen "serial/$AIROXR_S3_PTY#baudrate=115200" \
+    "$AIROXR_ZENOHD_SERIAL" --listen "serial/$AIROXR_S3_PTY#baudrate=$AIROXR_S3_BAUD" \
         --connect "tcp/127.0.0.1:$PORT" --no-multicast-scouting > "$LOGS/zenohd-serial.log" 2>&1 &
     SERIAL_ROUTER_PID=$!
     airoxr_s3_wait_router "$LOGS/zenohd-serial.log" || { tail -20 "$LOGS/zenohd-serial.log"; exit 1; }
@@ -71,7 +75,7 @@ else
 fi
 
 say "ros2 topic echo --once /chatter"
-echo_out="$(ros2 "timeout 60 ros2 topic echo --once /chatter std_msgs/msg/String" 2>&1 || true)"
+echo_out="$(ros2 "ros2 topic echo --once /chatter std_msgs/msg/String" 2>&1 || true)"
 echo "$echo_out"
 list_out="$(ros2 "ros2 topic list --no-daemon" 2>&1 || true)"
 echo "--- ros2 topic list ---"; echo "$list_out"

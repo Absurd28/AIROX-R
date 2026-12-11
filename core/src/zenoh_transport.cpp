@@ -7,6 +7,12 @@
 
 #include <new>
 
+#if defined(__ZEPHYR__) && Z_FEATURE_MULTI_THREAD == 1
+#include <stdlib.h>  // before Zephyr: see airoxr/pal.hpp
+#include <zephyr/kernel.h>
+#define AIROXR_ZENOH_LOW_PRIORITY_EXECUTOR 1
+#endif
+
 #ifdef CONFIG_AIROXR_PAL_COOPERATIVE
 static_assert(Z_FEATURE_MULTI_THREAD == 0,
               "the cooperative PAL has no threads: build zenoh-pico with Z_FEATURE_MULTI_THREAD=0");
@@ -94,7 +100,22 @@ Status<TransportError> ZenohTransport::open(const char* locator) noexcept {
         z_drop(z_move(config));
         return make_error(TransportError::kBackend);
     }
-    if (z_open(&s.session, z_move(config), nullptr) < 0) {
+#ifdef AIROXR_ZENOH_LOW_PRIORITY_EXECUTOR
+    // zenoh-pico's executor thread inherits the priority of the thread that
+    // calls z_open(). On Zephyr its serial link busy-polls the UART
+    // (uart_zephyr.c, no sleep or yield), so at the caller's priority it
+    // starves every thread below it: Core's periodic tasks and watchdog never
+    // ran. Open at the lowest application priority, so every Core thread can
+    // preempt it, then restore the caller's.
+    const k_tid_t self_thread = k_current_get();
+    const int caller_priority = k_thread_priority_get(self_thread);
+    k_thread_priority_set(self_thread, K_LOWEST_APPLICATION_THREAD_PRIO);
+    const z_result_t opened = z_open(&s.session, z_move(config), nullptr);
+    k_thread_priority_set(self_thread, caller_priority);
+#else
+    const z_result_t opened = z_open(&s.session, z_move(config), nullptr);
+#endif
+    if (opened < 0) {
         return make_error(TransportError::kNotOpen);
     }
 

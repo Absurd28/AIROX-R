@@ -17,7 +17,11 @@ AIROXR_TARGET=mps2
 # listens. Zephyr's build looks for Espressif's QEMU here when configuring.
 export ESPRESSIF_QEMU_PATH="${AIROXR_ESP_QEMU_DIR:-$HOME/.cache/airoxr-esp-qemu}/qemu/bin"
 AIROXR_ZENOHD_SERIAL="${AIROXR_ZENOHD_SERIAL:-$HOME/.cache/airoxr-zenohd-serial/zenohd}"
-AIROXR_S3_LOCATOR="serial/uart@60010000#baudrate=115200"
+# Espressif's QEMU paces received bytes to the programmed baud rate; at 115200
+# (about 11 KB/s) the simulator's 300 samples/s queue up for seconds. The S3's
+# UART goes to 5 Mbaud; the board files (apps/*/boards/esp32s3_*) must match.
+AIROXR_S3_BAUD="${AIROXR_S3_BAUD:-921600}"
+AIROXR_S3_LOCATOR="serial/uart@60010000#baudrate=$AIROXR_S3_BAUD"
 
 # Switch the scripts' Zephyr board from mps2/an385 to the S3.
 airoxr_use_esp32s3() {
@@ -151,7 +155,8 @@ AIROXR_SNTP_PORT="${AIROXR_SNTP_PORT:-7123}"
 airoxr_build_base() {
     local locator="$1" key="$2" log="$3" src
     src="$(airoxr_src)"
-    (cd "$AIROXR_WS" && west build -p auto -b "$AIROXR_PING_BOARD" -d "$AIROXR_BASE_BUILD" \
+    (cd "$AIROXR_WS" && QEMU_EXTRA_FLAGS="$(airoxr_qemu_flags "$AIROXR_BASE_BUILD")" \
+        west build -p auto -b "$AIROXR_PING_BOARD" -d "$AIROXR_BASE_BUILD" \
         "$src/apps/base_controller" -- \
         -DCONFIG_AIROXR_ZENOH_LOCATOR="\"$locator\"" \
         -DCONFIG_AIROXR_BASE_OPERATOR_KEY="\"$key\"" \
@@ -171,6 +176,7 @@ airoxr_run_base() {
 }
 
 airoxr_stop_base() {
+    airoxr_s3_stop
     pkill -f "qemu-system-arm.*$AIROXR_BASE_BUILD" 2>/dev/null || true
     for pid in "${AIROXR_BASE_PID:-}" "${AIROXR_SNTP_PID:-}"; do
         [ -n "$pid" ] && kill "$pid" 2>/dev/null || true

@@ -231,6 +231,17 @@ config AIROXR_BASE_SNTP_SERVER
 	  at 0, so the Zephyr build sets it from this server at start-up.
 	  Empty: the clock is not set and tokens are refused.
 
+config AIROXR_BASE_BUS_TIME
+	bool "Set the wall clock from the bus (Zephyr), not SNTP"
+	default n
+	help
+	  For a node with no IP link (the ESP32-S3 in QEMU reaches the router
+	  over a UART): wait for the first builtin_interfaces/Time sample on
+	  the key airoxr/time (tests/integration/bus_time.py publishes the
+	  host's clock there) and set the wall clock from it. Like SNTP it is
+	  not authenticated; a token still needs a trusted signature and an
+	  unused nonce. Replaces AIROXR_BASE_SNTP_SERVER when set.
+
 config AIROXR_BASE_FAULT_INJECTION
 	bool "Accept test faults on /base/fault"
 	default n

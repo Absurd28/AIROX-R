@@ -2,7 +2,7 @@
 /* UART1 carries the Zenoh serial link to the router; UART0 stays the console. */
 &uart1 {
 	status = "okay";
-	current-speed = <115200>;
+	current-speed = <921600>;
 	pinctrl-0 = <&uart1_default>;
 	pinctrl-names = "default";
 };

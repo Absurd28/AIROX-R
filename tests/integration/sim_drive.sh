@@ -14,10 +14,12 @@
 #   7. a starved control loop trips the watchdog: the wheels stop, the base
 #      disarms, and a later command is refused
 #
-#   tests/integration/sim_drive.sh [--zephyr] [host-build-dir]
+#   tests/integration/sim_drive.sh [--zephyr | --esp32s3] [host-build-dir]
 #
 # --zephyr runs base_controller's Zephyr build (mps2/an385 in QEMU) instead
-# of the Linux build. Needs: a host build with the Zenoh transport (default
+# of the Linux build. --esp32s3 runs it on the ESP32-S3 in Espressif's QEMU,
+# linked to the router over UART1 (scripts/get-zenohd.sh --serial), with its
+# wall clock from tests/integration/bus_time.py instead of SNTP. Needs: a host build with the Zenoh transport (default
 # build/edge-host), python with requirements-sim.txt and requirements-dev.txt
 # (AIROXR_PYTHON, default python3), scripts/get-zenohd.sh, and for --zephyr
 # scripts/zephyr-setup.sh.
@@ -28,12 +30,22 @@ TARGET=linux
 if [ "${1:-}" = "--zephyr" ]; then
     TARGET=zephyr
     shift
+elif [ "${1:-}" = "--esp32s3" ]; then
+    TARGET=zephyr
+    airoxr_use_esp32s3
+    shift
 fi
 BUILD="${1:-$AIROXR_REPO/build/edge-host}"
 PY="${AIROXR_PYTHON:-python3}"
 ZENOHD="${AIROXR_ZENOHD:-$HOME/.cache/airoxr-zenohd/zenohd}"
 PORT="${AIROXR_TEST_PORT:-7447}"
 LOCATOR="tcp/127.0.0.1:$PORT"
+GUEST_LOCATOR="tcp/$AIROXR_GUEST_HOST:$PORT"
+SERIAL_LISTEN=()
+if [ "$AIROXR_TARGET" = esp32s3 ]; then
+    ZENOHD="$AIROXR_ZENOHD_SERIAL"
+    GUEST_LOCATOR="$AIROXR_S3_LOCATOR"
+fi
 LOGS="$(mktemp -d)"
 export AIROXR_ZENOH_LOCATOR="$LOCATOR"
 
@@ -86,12 +98,17 @@ token() {
 
 if [ "$TARGET" = zephyr ]; then
     say "building base_controller for $AIROXR_PING_BOARD"
-    airoxr_build_base "tcp/$AIROXR_GUEST_HOST:$PORT" "$OPERATOR_KEY" "$LOGS/base-build.log"
+    airoxr_build_base "$GUEST_LOCATOR" "$OPERATOR_KEY" "$LOGS/base-build.log"
+fi
+if [ "$AIROXR_TARGET" = esp32s3 ]; then
+    say "booting the ESP32-S3 in QEMU, paused"
+    airoxr_s3_start "$AIROXR_BASE_BUILD" "$LOGS/base.log" || fail "QEMU did not start"
+    SERIAL_LISTEN=(--listen "serial/$AIROXR_S3_PTY#baudrate=$AIROXR_S3_BAUD")
 fi
 
-say "starting zenohd on $LOCATOR"
-"$ZENOHD" --listen "$LOCATOR" --no-multicast-scouting --cfg 'scouting/gossip/enabled:false' \
-    > "$LOGS/zenohd.log" 2>&1 &
+say "starting zenohd on $LOCATOR ${SERIAL_LISTEN[*]}"
+"$ZENOHD" --listen "$LOCATOR" "${SERIAL_LISTEN[@]}" --no-multicast-scouting \
+    --cfg 'scouting/gossip/enabled:false' > "$LOGS/zenohd.log" 2>&1 &
 pids+=($!)
 airoxr_wait_port "$PORT" || fail "zenohd did not start"
 
@@ -100,8 +117,13 @@ say "starting the simulator"
 pids+=($!)
 pose > /dev/null || fail "no pose from the simulator"
 
-say "starting base_controller ($TARGET)"
-if [ "$TARGET" = zephyr ]; then
+say "starting base_controller ($TARGET, $AIROXR_TARGET)"
+if [ "$AIROXR_TARGET" = esp32s3 ]; then
+    "$PY" "$AIROXR_REPO/tests/integration/bus_time.py" --connect "$LOCATOR" > "$LOGS/bus_time.log" 2>&1 &
+    pids+=($!)
+    airoxr_s3_wait_router "$LOGS/zenohd.log" || fail "zenohd is not on the S3's UART"
+    airoxr_s3_continue
+elif [ "$TARGET" = zephyr ]; then
     airoxr_run_base "$LOGS/base.log" "$PY"
 else
     AIROXR_OPERATOR_KEY="$OPERATOR_KEY" "$BUILD/apps/base_controller/linux/base_controller" \
@@ -191,4 +213,4 @@ lt "$d" 0.01 || fail "moved $d m after the trip without re-arming"
 [ "$(count "deny base/drive base not-armed")" -gt "$before" ] || fail "no refusal after the trip"
 say "   tripped, stopped and disarmed; a later command was refused"
 
-say "passed ($TARGET)"
+if [ "$AIROXR_TARGET" = esp32s3 ]; then say "passed (zephyr, esp32s3)"; else say "passed ($TARGET)"; fi
