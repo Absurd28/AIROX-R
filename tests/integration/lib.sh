@@ -9,6 +9,81 @@ AIROXR_PING_BUILD="$HOME/.cache/airoxr-ping-zephyr"
 AIROXR_PING_BOARD="mps2/an385"
 AIROXR_GUEST_HOST="10.0.2.2"
 export ZEPHYR_BASE="$AIROXR_WS/zephyr"
+AIROXR_TARGET=mps2
+
+# The ESP32-S3 in Espressif's QEMU (scripts/zephyr-setup.sh --sdk --esp32s3).
+# It has no network model, so it reaches the router over UART1, which QEMU
+# connects to a host pty where zenohd (scripts/get-zenohd.sh --serial)
+# listens. Zephyr's build looks for Espressif's QEMU here when configuring.
+export ESPRESSIF_QEMU_PATH="${AIROXR_ESP_QEMU_DIR:-$HOME/.cache/airoxr-esp-qemu}/qemu/bin"
+AIROXR_ZENOHD_SERIAL="${AIROXR_ZENOHD_SERIAL:-$HOME/.cache/airoxr-zenohd-serial/zenohd}"
+AIROXR_S3_LOCATOR="serial/uart@60010000#baudrate=115200"
+
+# Switch the scripts' Zephyr board from mps2/an385 to the S3.
+airoxr_use_esp32s3() {
+    AIROXR_TARGET=esp32s3
+    AIROXR_PING_BOARD="esp32s3_devkitc/esp32s3/procpu/qemu"
+    AIROXR_PING_BUILD="$HOME/.cache/airoxr-ping-esp32s3"
+    AIROXR_BASE_BUILD="$HOME/.cache/airoxr-base-esp32s3"
+}
+
+# QEMU arguments for an S3 build in $1 (nothing for mps2/an385): start halted,
+# a monitor socket in the build directory, UART0 on stdout, UART1 on a new
+# pty. Zephyr reads QEMU_EXTRA_FLAGS when the build is configured, so the
+# build functions pass it to west build.
+airoxr_qemu_flags() {
+    [ "$AIROXR_TARGET" = esp32s3 ] || return 0
+    # mon:stdio, not stdio: with stdin on /dev/null, a plain stdio UART prints nothing.
+    echo "-S -monitor unix:$1/qemu-mon.sock,server,nowait -serial mon:stdio -serial pty"
+}
+
+# Boot the S3 build in $1 (configured with airoxr_qemu_flags), output to $2.
+# Sets AIROXR_S3_PID, AIROXR_S3_PTY (UART1) and AIROXR_S3_MON. The CPU waits
+# until airoxr_s3_continue, so the router and the host nodes can be up first.
+airoxr_s3_start() {
+    AIROXR_S3_MON="$1/qemu-mon.sock"
+    rm -f "$AIROXR_S3_MON"
+    (cd "$AIROXR_WS" && exec setsid west build -d "$1" -t run) > "$2" 2>&1 < /dev/null &
+    AIROXR_S3_PID=$!
+    AIROXR_S3_PTY=""
+    for _ in $(seq 300); do
+        AIROXR_S3_PTY="$(grep -aEo "/dev/pts/[0-9]+ \(label serial1\)" "$2" | head -1 | cut -d' ' -f1 || true)"
+        [ -n "$AIROXR_S3_PTY" ] && [ -S "$AIROXR_S3_MON" ] && return 0
+        sleep 0.1
+    done
+    echo "lib: QEMU gave UART1 no pty"; tail -20 "$2"
+    return 1
+}
+
+# Wait until zenohd (log $1) listens on the S3's pty, then 2 s more: QEMU only
+# notices about once a second that the pty's other end is open, and drops the
+# UART's output until then. zenoh-pico sends its serial INIT frame once and
+# then waits for the reply without resending, so a dropped INIT hangs the board.
+airoxr_s3_wait_router() {
+    for _ in $(seq 100); do
+        grep -aq "reached at: serial/" "$1" && { sleep 2; return 0; }
+        sleep 0.1
+    done
+    echo "lib: zenohd is not listening on $AIROXR_S3_PTY"
+    return 1
+}
+
+airoxr_s3_continue() {
+    python3 -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+s.sendall(b"cont\n")
+s.close()' "$AIROXR_S3_MON"
+}
+
+airoxr_s3_stop() {
+    if [ -n "${AIROXR_S3_PID:-}" ]; then
+        kill -- "-$AIROXR_S3_PID" 2>/dev/null || true
+        wait "$AIROXR_S3_PID" 2>/dev/null || true
+        AIROXR_S3_PID=""
+    fi
+    rm -f "${AIROXR_S3_MON:-}"
+}
 
 # Wait up to 10 s for something to listen on 127.0.0.1:$1.
 airoxr_wait_port() {
@@ -31,7 +106,8 @@ airoxr_build_ping() {
             tar -C "$AIROXR_REPO" --exclude=./build --exclude=./.git -cf - . | tar -C "$src" -xf -
             ;;
     esac
-    (cd "$AIROXR_WS" && west build -p auto -b "$AIROXR_PING_BOARD" -d "$AIROXR_PING_BUILD" \
+    (cd "$AIROXR_WS" && QEMU_EXTRA_FLAGS="$(airoxr_qemu_flags "$AIROXR_PING_BUILD")" \
+        west build -p auto -b "$AIROXR_PING_BOARD" -d "$AIROXR_PING_BUILD" \
         "$src/apps/ping_zephyr" -- -DCONFIG_AIROXR_ZENOH_LOCATOR="\"$locator\"") > "$log" 2>&1 || {
         tail -60 "$log"
         return 1
@@ -45,6 +121,7 @@ airoxr_run_ping() {
 }
 
 airoxr_stop_ping() {
+    airoxr_s3_stop
     pkill -f "qemu-system-arm.*$AIROXR_PING_BUILD" 2>/dev/null || true
     if [ -n "${AIROXR_PING_PID:-}" ]; then
         kill "$AIROXR_PING_PID" 2>/dev/null || true

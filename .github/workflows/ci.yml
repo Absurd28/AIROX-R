@@ -129,6 +129,19 @@ jobs:
           ~/.cache/airoxr-esp-qemu/qemu/bin/qemu-system-xtensa -machine help | grep esp32s3
       - name: Run Core tests on the S3 in QEMU
         run: scripts/esp32s3-qemu.sh test
+      - name: Cache zenohd with the serial link
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-zenohd-serial
+          key: zenohd-serial-${{ hashFiles('scripts/get-zenohd.sh') }}
+      - name: Build zenohd with the serial link, and the Linux side
+        run: |
+          python -m pip install -r requirements-dev.txt
+          scripts/get-zenohd.sh --serial
+          cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build --preset edge-host --target pong_linux
+      - name: Two-tier ping/pong, S3 over its UART
+        run: tests/integration/two_tier.sh --esp32s3 build/edge-host
 
   # Phase 1 check: a Zephyr node (Cortex-M3 in QEMU) and a Linux node exchange typed
   # messages through a Zenoh router.
