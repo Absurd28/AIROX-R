@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Zephyr device backends: thin wrappers over Zephyr's driver APIs. See
 // airoxr/hal_zephyr.hpp.
+//
+// <stdlib.h> comes before any Zephyr header. zephyr/drivers/sensor.h includes
+// it, and Zephyr's toolchain header defines __unused, which made the host's
+// <stdlib.h> fail to compile on native_sim with CI's GCC 13 ("declaration
+// does not declare anything"). Once included, its guard keeps it out.
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): must sort before <zephyr/...>
 #include <zephyr/kernel.h>
 
 #include <cerrno>
