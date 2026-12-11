@@ -127,7 +127,10 @@ if(CONFIG_AIROXR_TRANSPORT_ZENOH)
         # ESP8266 has about 20 KB of heap for the whole bus).
         set(Z_FEATURE_INTEREST 0 CACHE STRING "" FORCE)
         set(Z_FEATURE_MATCHING 0 CACHE STRING "" FORCE)
-        set(BATCH_UNICAST_SIZE 1024 CACHE STRING "" FORCE)
+        # 512-byte batches: the rx and tx batch buffers are allocated when the
+        # session opens, late in the board's start-up when the heap is already
+        # fragmented. A message bigger than a batch is sent in fragments.
+        set(BATCH_UNICAST_SIZE 512 CACHE STRING "" FORCE)
         set(FRAG_MAX_SIZE 1024 CACHE STRING "" FORCE)
         set(Z_CONFIG_SOCKET_TIMEOUT 1 CACHE STRING "" FORCE)
         # A handshake that gets no answer gives up after 3 s, not 10: on the

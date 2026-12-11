@@ -275,17 +275,20 @@ Results on the real board (11 December 2026, zenohd in WSL):
 | LED | refused when disarmed (logged `deny nano/led-on led not-armed`); on when armed, read back from the pin and seen lit |
 | Router stopped for 60 s, then restarted | LAN site 44 of 44 answered while it was down (slowest 2.2 s); rejoined 8 s after the restart; subscriptions worked again |
 | 30-minute soak, 1 request/s | 1,782 requests, **0 errors, 0 restarts**; `/diagnostics` gaps 0.87–1.10 s; free heap 6.5–9.1 KB; largest free block 4.4 KB throughout |
-| 30-minute soak of the final build (`d3572c5`), 1 request/s | 1,776 requests, **0 errors, 0 restarts**; `/diagnostics` gaps 0.15–1.85 s; free heap 6.2 KB and up; largest free block 5.0 KB and up. The boot before it restarted itself (see Known issues). |
+| 30-minute soak (`d3572c5`), 1 request/s | 1,776 requests, **0 errors, 0 restarts**; `/diagnostics` gaps 0.15–1.85 s; free heap 6.2 KB and up; largest free block 5.0 KB and up. The boot before it restarted itself: its largest block came up at 4,000 B. |
+| Six boots, after the memory fixes (512-byte batches, 4-record action log) | free heap 11,408 B on every boot; largest free block 6.0–9.5 KB; no restarts |
+| Two 30-minute soaks, after the memory fixes | 1,715 and 1,721 requests, **1 error each, 0 restarts**; each had one `/diagnostics` gap of about 5.7 s, from slow LAN requests (see Known issues); largest free block 4.1 KB and up |
 
 Memory, measured on the board:
 
 | | Bytes |
 | --- | --- |
 | Static RAM, web / bus build | 40,388 / 48,100 (with the bus build's own 6 KB loop stack) |
-| Bus objects | 6,800 |
-| Opening the Zenoh session | about 8,200 |
+| Bus objects (8-record action log) | 6,800 |
+| Opening the Zenoh session (1 KB batches) | about 8,200 |
 | Starting the node (declarations, liveliness tokens) | about 9,600 |
-| Free heap once connected | about 9,000; largest block 4.0–5.7 KB, depending on the boot |
+| Free heap once connected | 11,408 with 512-byte batches and a 4-record log (about 9,000 before) |
+| Largest free block once connected | 6.0–9.5 KB over six boots (4.0–5.7 KB before) |
 | Loop stack peak | 5,344 of 6,144 (checking a token's signature) |
 
 ## Test results
@@ -323,12 +326,16 @@ dead board connection making every visitor wait 10 s.
 
 ## Known issues
 
-- **The bus build does not fit on every boot.** Once connected, its largest
-  free block was 4.0–5.7 KB, depending on the boot (on the same firmware).
-  The health policy restarts the board under 4,096 B. On one boot in four
-  it came up at 4,000 B and restarted itself after 80 s. The next boot came
-  up at 5.7 KB and passed a 30-minute soak. Its loop stack peaks at 5.3 KB
-  of 6 KB. More topics or features would make both worse.
+- **A slow LAN request delays the bus.** The web server and the bus share
+  one loop. In two 30-minute soaks, LAN requests sometimes took 0.3–2 s for
+  about 30 s at a time, and `/diagnostics` then paused for up to 5.7 s
+  (one failed request per soak, no restarts). The heap was healthy at
+  those moments, so the cause looks like Wi-Fi TCP; it was not seen in
+  earlier soaks the same day.
+- **Memory is tight.** The bus build's largest free block settles at
+  6.0–9.5 KB after connecting (the restart limit is 4 KB), and dipped to
+  4.1 KB once during a soak. Its loop stack peaks at 5.3 KB of 6 KB. More
+  topics or features would cut into both.
 - **The bus build is not on the public board.** The board runs the web
   build, 0.1.1. The 0.2.0 web build adds the `build` and `bus` fields to
   `/api/status`, but has not been installed yet.

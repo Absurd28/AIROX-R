@@ -81,7 +81,7 @@ if [ "$BUS" = 1 ]; then
 # A CMake configure of the repo with configs/esp8266_defconfig does the work
 # the host build does: Kconfig -> airoxr/config.h, msggen -> message headers,
 # and zenoh-pico 1.10.2 (pinned by SHA-256) with its generated config.h for
-# the cooperative build (no threads, TCP only, 1024-byte buffers). Those files
+# the cooperative build (no threads, TCP only, 512-byte batches). Those files
 # become two Arduino libraries; arduino-cli compiles everything under src/.
 CFG="$WORK/cfg"
 PY="${AIROXR_PYTHON:-python3}"

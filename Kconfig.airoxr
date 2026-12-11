@@ -44,13 +44,15 @@ menu "Core services"
 
 config AIROXR_ACTION_LOG_ENTRIES
 	int "Action log entries kept on the device"
-	range 8 1048576
+	range 4 1048576
 	default 64 if AIROXR_VARIANT_NANO
 	default 1024 if AIROXR_VARIANT_SPACE
 	default 65536
 	help
 	  Size of the action log ring buffer. Older entries are overwritten once
-	  they have been uploaded to a higher tier.
+	  they have been uploaded to a higher tier. 4 is for boards with almost
+	  no RAM (Nano Lite on the ESP8266, where each entry is about 300 bytes
+	  and every decision is also printed to its serial log).
 
 config AIROXR_REQUIRE_PHYSICAL_ARM
 	bool "Hazardous actions also need an arm input"

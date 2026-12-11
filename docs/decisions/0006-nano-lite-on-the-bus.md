@@ -36,7 +36,7 @@ The ESP8266 makes that hard:
   - Reads never block.
   - Interest and matching are off. Core uses neither, and with interest on,
     the board kept copies of remote declarations.
-  - 1 KB batches. A handshake gives up after 3 s, not 10.
+  - 512-byte batches. A handshake gives up after 3 s, not 10.
   - zenoh-pico's own reconnect task retries every second, and each try
     blocks the single loop. So the TCP layer backs off by itself: 1 s,
     doubling up to 30 s, until the router sends a byte. A connection the
@@ -83,15 +83,25 @@ The ESP8266 makes that hard:
   - Two 30-minute soaks at 1 request a second had 0 site errors, 0
     restarts and no `/diagnostics` gap over 1.9 s. Free heap stayed at or
     above 6.2 KB. The second soak ran on the final build.
-- **The memory margins are thin.**
-  - The largest free block is 4.0–5.7 KB, depending on the boot. The health
-    policy restarts the board under 4,096 B, so Aryan lowered the soak's
-    largest-block limit from 5 KB to 4 KB. On one boot in four, the final
-    build came up at 4,000 B and restarted itself after 80 s. The next boot
-    was fine, but the bus build does not fit on every boot.
+- **Memory, and the action log's floor.**
+  - With 1 KB batches and an 8-record action log, the largest free block
+    after connecting was 4.0–5.7 KB, depending on the boot. On one boot in
+    four the board came up at 4,000 B, under the health policy's 4,096 B,
+    and restarted itself after 80 s.
+  - Two changes fixed that: 512-byte batches, and an action log of 4
+    records on the ESP8266. Core's floor for the log came down from 8 to 4
+    for this (Aryan's decision). The log stays hash-chained, and the board
+    also prints every decision to its serial log. Six boots then settled at
+    6.0–9.5 KB, with 11.4 KB free on each.
   - The loop stack's peak is 5.3 KB of 6 KB, when checking a token's
     signature. An overflow crashes the board, and it restarts disarmed.
-  - Either margin can be outgrown by adding topics or features.
+- **A slow LAN request delays the bus.** The web server and the bus share
+  one loop. Two 30-minute soaks of the final build each had one stall of
+  about 5.7 s in `/diagnostics` and one failed request, with no restarts.
+  The board's log showed the web task taking 0.3–2 s per request for about
+  30 s around each stall, while the heap was healthy: slow Wi-Fi TCP, not
+  memory. Earlier soaks the same day had none. A board with tasks (the
+  ESP32-S3 Nano) can keep the bus apart from the web server.
 - **The public site and the bus cannot run at once on an ESP8266.** A board
   with more RAM (the ESP32-S3 Nano) is where both fit.
 - **A cooperative watchdog cannot catch a task that hangs**, because a hang
