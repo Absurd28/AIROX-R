@@ -121,8 +121,12 @@ jobs:
             ~/.cache/airoxr-esp-qemu
             ~/zephyr-sdk-*
           key: zephyr-esp32s3-${{ env.AIROXR_ZEPHYR_REV }}-${{ hashFiles('scripts/zephyr-setup.sh') }}
+      - name: Libraries Espressif's QEMU links against
+        run: sudo apt-get update && sudo apt-get install -y libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
       - name: Set up Zephyr for the ESP32-S3
-        run: scripts/zephyr-setup.sh --sdk --esp32s3
+        run: |
+          scripts/zephyr-setup.sh --sdk --esp32s3
+          ~/.cache/airoxr-esp-qemu/qemu/bin/qemu-system-xtensa -machine help | grep esp32s3
       - name: Run Core tests on the S3 in QEMU
         run: scripts/esp32s3-qemu.sh test
 

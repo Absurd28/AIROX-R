@@ -31,6 +31,11 @@ if [ ! -x "$ESPRESSIF_QEMU_PATH/qemu-system-xtensa" ]; then
     echo "esp32s3-qemu: no Espressif QEMU in $EQ_DIR; run scripts/zephyr-setup.sh --sdk --esp32s3" >&2
     exit 1
 fi
+# A missing shared library shows up here, not as Zephyr's "QEMU not found".
+if ! "$ESPRESSIF_QEMU_PATH/qemu-system-xtensa" -machine help | grep -q "^esp32s3 "; then
+    echo "esp32s3-qemu: $ESPRESSIF_QEMU_PATH/qemu-system-xtensa cannot run the esp32s3 machine" >&2
+    exit 1
+fi
 
 # Start QEMU for build directory $1, output to $2, in a new process group.
 start_qemu() {
