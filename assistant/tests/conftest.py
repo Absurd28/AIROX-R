@@ -89,3 +89,48 @@ def store():
 @pytest.fixture
 def session():
     return FakeSession()
+
+
+class Rig:
+    """A Robot, its tools, a broker and an agent over a fake rover and a fake model."""
+
+    def __init__(self, store, tmp_path, steps, *, samples=None, armed=False, answer="yes",
+                 down=False):
+        from airar import tools
+        from airar.agent import RobotAgent
+        from airar.broker import Broker
+        from airar.bus import Bus
+        from airar.robot import Robot, default_places_path, load_places
+        from fakes import FakeClock, FakeLLM, FakeRover
+
+        self.clock = FakeClock()
+        self.session = FakeSession()
+        self.bus = Bus(None, store=store, session=self.session, clock=self.clock)
+        self.robot = Robot(self.bus, load_places(default_places_path()), confirm_timeout_s=5.0,
+                           sleep=self.clock.sleep)
+        self.rover = FakeRover(self.bus, armed=armed)
+        self.rover.publish_all()
+        self.clock.on_tick = self.rover.publish_all
+        self.registry = tools.build(self.robot)
+        self.asked: list = []
+        self.answer = answer
+        self.log = tmp_path / "assistant.log"
+        self.broker = Broker(self.registry, self.log, confirm=self._confirm)
+        self.llm = FakeLLM(steps, samples, down)
+        self.agent = RobotAgent(self.registry, self.llm, self.broker)
+
+    def _confirm(self, tool, args):
+        self.asked.append((tool, args))
+        return self.answer == "yes"
+
+    def run(self, text):
+        return self.agent.run(text)
+
+    def log_entries(self):
+        import json
+        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+
+@pytest.fixture
+def rig(store, tmp_path):
+    return lambda steps, **kw: Rig(store, tmp_path, steps, **kw)
