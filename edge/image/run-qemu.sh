@@ -30,7 +30,7 @@ case "${1:-}" in
         zenoh_port="${AIROXR_EDGE_ZENOH_PORT:-7448}"
         setsid "$EDGE_QEMU" "${EDGE_ARGS[@]}" \
             -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$ssh_port-:22,hostfwd=tcp:127.0.0.1:$zenoh_port-:7447" \
-            -device virtio-net-pci,netdev=n0 -serial "file:$3" < /dev/null > "$3.qemu" 2>&1 &
+            -device virtio-net-pci,netdev=n0,romfile= -serial "file:$3" < /dev/null > "$3.qemu" 2>&1 &
         echo $!
         ;;
     *)

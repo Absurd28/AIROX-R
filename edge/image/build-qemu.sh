@@ -89,9 +89,18 @@ start=$(date +%s)
 NETDEV="user,id=n0"
 [ -n "${AIROXR_EDGE_BUILD_SSH_PORT:-}" ] && NETDEV="$NETDEV,hostfwd=tcp:127.0.0.1:$AIROXR_EDGE_BUILD_SSH_PORT-:22"
 timeout "${AIROXR_EDGE_BUILD_TIMEOUT:-5400}" "$EDGE_QEMU" "${EDGE_ARGS[@]}" \
-    -netdev "$NETDEV" -device virtio-net-pci,netdev=n0 \
+    -netdev "$NETDEV" -device virtio-net-pci,netdev=n0,romfile= \
     -smbios "type=1,serial=ds=nocloud;s=http://10.0.2.2:$PORT/" \
-    -serial "file:$LOG" || { say "FAILED: QEMU did not power down in time"; tail -30 "$LOG"; exit 1; }
+    -serial "file:$LOG" || {
+    rc=$?
+    if [ "$rc" = 124 ]; then
+        say "FAILED: QEMU did not power down within ${AIROXR_EDGE_BUILD_TIMEOUT:-5400} s"
+    else
+        say "FAILED: QEMU exited with status $rc"
+    fi
+    tail -30 "$LOG" 2>/dev/null
+    exit 1
+}
 say "QEMU powered down after $(( $(date +%s) - start )) s"
 if ! grep -aq "airoxr-edge: provisioned" "$LOG"; then
     say "FAILED: provisioning did not finish"
