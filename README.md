@@ -12,7 +12,7 @@ It follows the ideas of [AIRUX](https://github.com/Absurd28/AIRUX_OS): an
 assistant that confirms before risky actions, does not act on things that
 are not there, and checks the result before saying it is done.
 
-> **Status: Phase 2d (the Edge image, emulated).** Core has a node API, a
+> **Status: Phase 3 (AIRA-R lite, in simulation).** Core has a node API, a
 > Zenoh transport that ROS 2 (`rmw_zenoh`) understands, a permission broker
 > with signed confirmation tokens, a hash-chained action log, a task
 > watchdog, and a device layer over Zephyr's and Linux's own driver
@@ -23,7 +23,11 @@ are not there, and checks the result before saying it is done.
 > self-test. The Edge image (Ubuntu 26.04 with the PREEMPT_RT kernel) boots
 > in QEMU's arm64 machine with the base controller as a hardened systemd
 > service and its action log kept on disk; a Raspberry Pi 5 image is built
-> but has not been booted. Nano Lite, an ESP8266, joins the same bus. It is
+> but has not been booted. A navigator drives the rover to named places from
+> wheel odometry, and AIRA-R lite, a small local model behind a permission
+> broker and grounding guard, drives it by text: "drive to the charger" asks
+> you, gets the operator's signed arming, and reads the result back before
+> saying it is done. Nano Lite, an ESP8266, joins the same bus. It is
 > the only real board so far, and nothing has run on a real robot. AIROX-R
 > is not certified for any safety use.
 
@@ -258,6 +262,35 @@ Latency is not measured: under emulation, timing numbers would describe QEMU,
 not the kernel. Details are in
 [decision 8](docs/decisions/0008-edge-image-emulated.md).
 
+## AIRA-R lite, in simulation
+
+AIRA-R proposes; code decides and drives. It turns what you type into goals
+for `apps/navigator`, which drives the base from wheel odometry (`/odom`)
+and refuses goals the base is not armed for or that leave its envelope. The
+model is Qwen3.5-2B in llama.cpp's llama-server, on the CPU.
+
+```sh
+scripts/get-llama.sh && scripts/get-model.sh       # llama-server v1.0.0 and Qwen3.5-2B (pinned SHA-256)
+scripts/airoxr-confirm.py --key operator.key --key-id 1   # on the operator's computer
+assistant/airoxr-assistant --llm http://127.0.0.1:8080    # talk to the robot
+tests/integration/assistant_drive.sh [--real] [--edge]    # the whole chain, judged by ground truth
+tests/assistant/run_suite.py --llm http://127.0.0.1:8080  # 20 commands, 40 traps
+```
+
+- Moving needs your yes in the CLI. Arming needs the operator's signed
+  token, made by their confirmer, which holds the operator key; AIRA-R never
+  sees it. "stop", "halt", "freeze" or Ctrl-C stop the robot without the
+  model.
+- The grounding guard is code, not prompt: places, sensors and joints must
+  exist (else AIRA-R asks), facts come only from tools, motion and arming
+  are sampled three times, and "done" needs the new state read back.
+- With the 2B model, 16 of 20 commands give the right tool call, and all 40
+  traps get a question, a plain failure line or "I'm not sure", with no
+  action on anything missing and no move outside the envelope.
+
+Places are in `edge/etc/places.toml`. Voice and real hardware come later.
+Details are in [decision 9](docs/decisions/0009-aira-r-lite.md).
+
 ## Lint
 
 ```sh
@@ -273,14 +306,15 @@ The rules are in [docs/coding-guideline.md](docs/coding-guideline.md).
 | --- | --- |
 | `Kconfig`, `Kconfig.airoxr`, `configs/` | Feature options and one defconfig per variant |
 | `core/` | Core: node API, transports, broker, signed tokens, action log, watchdog, CDR, device layer, platform layer |
-| `apps/` | `base_controller` (Linux and Zephyr), `nano_node` (Nano Lite), `update_node` (firmware updates under MCUboot), the host tools `teleop_cli` and `update_cli`, and `airoxr_log`; `ping_zephyr` and `pong_linux` for the two-tier check; `common/` for code the Zephyr apps share |
+| `apps/` | `base_controller` (Linux and Zephyr), `navigator` (goals from wheel odometry), `nano_node` (Nano Lite), `update_node` (firmware updates under MCUboot), the host tools `teleop_cli` and `update_cli`, and `airoxr_log`; `ping_zephyr` and `pong_linux` for the two-tier check; `common/` for code the Zephyr apps share |
+| `assistant/` | AIRA-R lite: its broker, grounding guard, robot tools and the `airoxr-assistant` CLI, with unit tests |
 | `edge/` | The `airoxr-edge` package (systemd units, settings, maintainer scripts) and `image/`, the QEMU and Pi 5 image builders |
 | `ports/esp8266/` | Nano Lite: the ESP8266 firmware (web and bus builds), its Cloudflare relay and its zenoh-pico platform |
 | `sim/` | MuJoCo rover model, the simulator served over Zenoh, and its tests |
 | `msgs/` | Message definitions in ROS 2 `.msg` syntax |
-| `tests/` | Unit tests (CTest on the host, ztest on Zephyr), rosbags cross-checks, `integration/` checks |
+| `tests/` | Unit tests (CTest on the host, ztest on Zephyr), rosbags cross-checks, `integration/` checks, `assistant/` suites |
 | `zephyr/` | Zephyr module files |
-| `cmake/`, `scripts/` | Build helpers: Kconfig, message generator, Zephyr setup and tests, lint |
+| `cmake/`, `scripts/` | Build helpers: Kconfig, message generator, Zephyr setup and tests, lint; the operator's tools (`airoxr-token.py`, `airoxr-confirm.py`); llama.cpp and model fetchers |
 | `docs/` | Design study, decision records, coding guideline |
 
 ## Contributing and security
