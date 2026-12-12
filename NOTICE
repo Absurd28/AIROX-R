@@ -6,7 +6,8 @@ This product includes software developed by the AIROX-R contributors.
 AIRA-R (assistant/airar) adapts parts of AIRA, the assistant of AIRUX
 (https://github.com/Absurd28/AIRUX_OS): the model client, permission broker,
 grounding guard and agent loop (aira/llm.py, aira/broker.py, aira/guard.py,
-aira/agents.py, aira/tools/base.py). Copyright (c) 2026 Aryan Mitra, used under
+aira/agents.py, aira/tools/base.py), and the voice (aira/voice.py, aira/tts.py,
+aira/tts_worker.py). Copyright (c) 2026 Aryan Mitra, used under
 the MIT licence:
 
   Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -32,3 +33,15 @@ Third-party software included in this repository:
 - Monocypher 4.0.3 (third_party/monocypher), Copyright (c) 2017-2023 Loup
   Vaillant, Michael Savage and Fabio Scotoni, used under the BSD 2-Clause
   licence; see third_party/monocypher/LICENCE.md.
+
+Used by AIRA-R's voice but not included in this repository (fetched by
+scripts/get-whisper.sh, scripts/get-voice-models.sh and requirements-voice.txt;
+not shipped in the airoxr-edge package):
+
+- whisper.cpp v1.9.5 and its ggml-base.en model: MIT.
+- Kokoro-82M v1.0 weights and voice packs: Apache-2.0. The kokoro-onnx export
+  (kokoro-v1.0.onnx, voices-v1.0.bin) and the kokoro-onnx runtime: MIT.
+- onnxruntime: MIT.
+- eSpeak NG (through espeakng-loader) and phonemizer: GPL-3.0. Kokoro uses them
+  for phonemes. They are loaded only by assistant/airar/tts_worker.py, which
+  runs as a separate program; AIRA-R never imports them (a test checks this).
