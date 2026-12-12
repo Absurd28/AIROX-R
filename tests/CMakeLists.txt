@@ -24,7 +24,7 @@ endfunction()
 foreach(name IN ITEMS test_result test_action test_variant test_cdr test_msgs
                      test_crypto test_token test_action_log test_broker
                      test_pal test_watchdog test_ros2_keys test_node
-                     test_hal test_hal_linux test_hal_sim)
+                     test_hal test_hal_linux test_hal_sim test_action_log_file)
     airoxr_test_target(${name})
     add_test(NAME ${name} COMMAND ${name})
 endforeach()

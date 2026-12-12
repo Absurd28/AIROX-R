@@ -70,6 +70,7 @@ add_library(airoxr_core
     core/src/transport.cpp
     core/src/watchdog.cpp
     core/src/zenoh_transport.cpp
+    core/src/linux/action_log_file.cpp
     core/src/linux/hal.cpp)
 add_library(airoxr::core ALIAS airoxr_core)
 if(CONFIG_AIROXR_PAL_COOPERATIVE)
@@ -159,6 +160,7 @@ if(CONFIG_AIROXR_TRANSPORT_ZENOH)
     add_subdirectory(apps/base_controller/linux)
     add_subdirectory(apps/teleop_cli)
     add_subdirectory(apps/update_cli)
+    add_subdirectory(apps/airoxr_log)
     add_subdirectory(apps/nano_node/linux)
 endif()
 

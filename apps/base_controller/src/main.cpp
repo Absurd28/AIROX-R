@@ -5,6 +5,9 @@
 // Linux:  base_controller [--fault-injection] [locator]
 //         router: the argument, AIROXR_ZENOH_LOCATOR, or the Kconfig default
 //         operator key: AIROXR_OPERATOR_KEY, or the Kconfig default
+//         action log on disk: AIROXR_ACTION_LOG (a path; none if unset),
+//         rotated past AIROXR_ACTION_LOG_MAX_BYTES (default 64 MiB). A log
+//         that fails its check stops the start: move it aside to begin anew.
 // Zephyr: both from Kconfig (CONFIG_AIROXR_ZENOH_LOCATOR,
 //         CONFIG_AIROXR_BASE_OPERATOR_KEY).
 //
@@ -26,6 +29,8 @@
 
 #ifdef __ZEPHYR__
 #include "time_sync.hpp"
+#else
+#include "airoxr/action_log_file.hpp"
 #endif
 #ifdef CONFIG_WIFI
 #include "wifi_up.hpp"
@@ -51,12 +56,62 @@ class PrintingLog final : public airoxr::ActionSink {
                     record.target.data(), static_cast<int>(record.reason.size()),
                     record.reason.data());
         std::fflush(stdout);
+#ifndef __ZEPHYR__
+        if (file_ != nullptr) {
+            // On disk first: if it cannot be kept, the broker refuses the action.
+            const auto stored = file_->append(record);
+            if (!stored) {
+                std::printf("base_controller: the action log on disk failed (%s)\n",
+                            airoxr::to_string(stored.error()));
+                std::fflush(stdout);
+                return stored;
+            }
+        }
+#endif
         return log_.append(record);
     }
 
+#ifndef __ZEPHYR__
+    void set_file(airoxr::FileActionSink* file) noexcept { file_ = file; }
+#endif
+
   private:
     airoxr::ActionLog<CONFIG_AIROXR_ACTION_LOG_ENTRIES> log_;
+#ifndef __ZEPHYR__
+    airoxr::FileActionSink* file_ = nullptr;
+#endif
 };
+
+#ifndef __ZEPHYR__
+airoxr::FileActionSink g_file_log;
+
+/// Open the log file named by AIROXR_ACTION_LOG, if any. False stops the start.
+bool open_file_log(PrintingLog& log) {
+    const char* path = std::getenv("AIROXR_ACTION_LOG");
+    if (path == nullptr || *path == '\0') {
+        return true;
+    }
+    std::uint64_t max_bytes = 64ULL * 1024U * 1024U;
+    if (const char* env = std::getenv("AIROXR_ACTION_LOG_MAX_BYTES")) {
+        max_bytes = std::strtoull(env, nullptr, 10);
+    }
+    const auto opened = g_file_log.open(path, max_bytes);
+    if (!opened) {
+        std::printf(
+            "base_controller: action log %s: %s; not starting (move it aside to begin a "
+            "new log)\n",
+            path, airoxr::to_string(opened.error()));
+        return false;
+    }
+    const airoxr::FileLogScan& s = g_file_log.opened();
+    std::printf("base_controller: action log %s, %llu entries, next sequence %llu%s\n", path,
+                static_cast<unsigned long long>(s.records),
+                static_cast<unsigned long long>(g_file_log.next_sequence()),
+                s.torn_bytes != 0 ? ", an unfinished write cut off" : "");
+    log.set_file(&g_file_log);
+    return true;
+}
+#endif
 
 bool parse_key(const char* hex, airoxr::TrustedKey& key) {
     if (hex == nullptr || std::strlen(hex) != 2 * key.public_key.size()) {
@@ -115,6 +170,9 @@ int main(int argc, char** argv) {
     }
     std::signal(SIGINT, [](int) { g_stop = true; });
     std::signal(SIGTERM, [](int) { g_stop = true; });
+    if (!open_file_log(g_log)) {
+        return 1;
+    }
 #else
     (void)argc;
     (void)argv;

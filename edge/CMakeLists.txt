@@ -14,6 +14,7 @@ endif()
 install(TARGETS base_controller RUNTIME DESTINATION usr/lib/airoxr)
 install(PROGRAMS "$<TARGET_FILE:teleop_cli>" DESTINATION usr/bin RENAME airoxr-teleop)
 install(PROGRAMS "$<TARGET_FILE:update_cli>" DESTINATION usr/bin RENAME airoxr-update)
+install(PROGRAMS "$<TARGET_FILE:airoxr_log>" DESTINATION usr/bin RENAME airoxr-log)
 install(PROGRAMS "${AIROXR_ZENOHD_AARCH64}" DESTINATION usr/lib/airoxr)
 install(FILES systemd/airoxr-zenohd.service systemd/airoxr-base-controller.service
         DESTINATION usr/lib/systemd/system)
@@ -35,9 +36,9 @@ set(CPACK_PACKAGE_CONTACT "AIROX-R <146466851+Absurd28@users.noreply.github.com>
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AIROX-R Edge: base controller, Zenoh router and tools")
 set(CPACK_PACKAGE_DESCRIPTION
     "AIROX-R's services for a robot computer: the base controller (commands through
-the permission broker, arming by signed token, deadman and task watchdog), the
-Zenoh router that Core's nodes and ROS 2 (rmw_zenoh) share, and the teleop and
-firmware update tools. Not certified for any safety use.")
+the permission broker, arming by signed token, deadman and task watchdog), its
+hash-chained action log on disk, the Zenoh router that Core's nodes and ROS 2
+(rmw_zenoh) share, and the teleop, firmware update and log tools. Not certified for any safety use.")
 # Set by hand: dpkg-shlibdeps cannot read arm64 libraries on an amd64 host.
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6 (>= 2.36), libstdc++6 (>= 14), libgcc-s1, systemd")
 set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA

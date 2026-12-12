@@ -44,7 +44,7 @@ check "edge.env is a conffile" grep -qx "/etc/airoxr/edge.env" "$WORK/control/co
 check "zenohd.json5 is a conffile" grep -qx "/etc/airoxr/zenohd.json5" "$WORK/control/conffiles"
 
 for f in usr/lib/airoxr/base_controller usr/lib/airoxr/zenohd usr/bin/airoxr-teleop \
-         usr/bin/airoxr-update usr/lib/systemd/system/airoxr-zenohd.service \
+         usr/bin/airoxr-update usr/bin/airoxr-log usr/lib/systemd/system/airoxr-zenohd.service \
          usr/lib/systemd/system/airoxr-base-controller.service usr/lib/sysusers.d/airoxr.conf \
          etc/airoxr/edge.env etc/airoxr/zenohd.json5 usr/share/doc/airoxr-edge/LICENSE; do
     check "has /$f" test -f "$WORK/root/$f"
@@ -57,7 +57,8 @@ is_aarch64() {  # ELF, 64-bit, e_machine 183 (EM_AARCH64)
 h = open(sys.argv[1], "rb").read(20)
 sys.exit(0 if h[:4] == b"\x7fELF" and h[4] == 2 and int.from_bytes(h[18:20], "little") == 183 else 1)' "$1"
 }
-for f in usr/lib/airoxr/base_controller usr/lib/airoxr/zenohd usr/bin/airoxr-teleop usr/bin/airoxr-update; do
+for f in usr/lib/airoxr/base_controller usr/lib/airoxr/zenohd usr/bin/airoxr-teleop \
+         usr/bin/airoxr-update usr/bin/airoxr-log; do
     check "/$f is aarch64" is_aarch64 "$WORK/root/$f"
 done
 

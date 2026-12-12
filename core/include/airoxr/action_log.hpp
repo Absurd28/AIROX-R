@@ -26,6 +26,7 @@ using airoxr_msgs::msg::ActionRecord;
 
 enum class LogError : std::uint8_t {
     kEncodeFailed,  ///< The record does not encode (a string longer than its bound).
+    kWriteFailed,   ///< A sink that stores records (FileActionSink) could not write it.
 };
 
 const char* to_string(LogError error) noexcept;

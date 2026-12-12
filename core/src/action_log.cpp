@@ -16,7 +16,13 @@ constexpr std::size_t kRecordCdrMax = 512;
 }  // namespace
 
 const char* to_string(LogError error) noexcept {
-    return (error == LogError::kEncodeFailed) ? "encode-failed" : "unknown";
+    switch (error) {
+        case LogError::kEncodeFailed:
+            return "encode-failed";
+        case LogError::kWriteFailed:
+            return "write-failed";
+    }
+    return "unknown";
 }
 
 Result<Sha256Digest, LogError> action_record_hash(const ActionRecord& record) noexcept {
