@@ -144,10 +144,10 @@ jobs:
         with:
           path: /home/runner/.cache/airoxr-edge/raspi-dl/*.img.xz
           key: edge-raspi-${{ hashFiles('edge/image/common.sh') }}
-      - name: Install qemu-user-static, the cross-compiler and image tools
+      - name: Install qemu-user (binfmt), the cross-compiler and image tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support \
+          sudo apt-get install -y --no-install-recommends qemu-user-binfmt \
             g++-aarch64-linux-gnu parted e2fsprogs xz-utils
           sudo systemctl restart systemd-binfmt || true
           ls /proc/sys/fs/binfmt_misc/qemu-aarch64

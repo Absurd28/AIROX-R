@@ -6,8 +6,8 @@
 #
 #   sudo edge/image/build-raspi.sh --deb airoxr-edge_X_arm64.deb [--out IMG] [--keep]
 #
-# Needs root (a loop device and a chroot), qemu-user-static registered with
-# binfmt_misc for aarch64, xz, parted, e2fsprogs and network access. In a
+# Needs root (a loop device and a chroot), qemu-user registered with
+# binfmt_misc for aarch64 (Ubuntu's qemu-user-binfmt), xz, parted, e2fsprogs and network access. In a
 # chroot running under qemu-user it installs the real-time raspi kernel
 # (linux-image-raspi-realtime), removes the standard raspi kernel so the
 # real-time one is the one on the boot partition, installs the package, and
@@ -34,7 +34,7 @@ say() { echo "build-raspi: $*"; }
 die() { say "FAILED: $*"; exit 1; }
 [ -f "$DEB" ] || die "no package (--deb)"
 [ "$(id -u)" = 0 ] || die "needs root (loop device and chroot)"
-[ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || die "qemu-user-static is not registered for aarch64"
+[ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || die "qemu-user is not registered with binfmt_misc for aarch64"
 OUT="${OUT:-$EDGE_DL/airoxr-edge-26.04.1-raspi-arm64.img}"
 MNT="$(mktemp -d)"
 LOOP=""
@@ -73,6 +73,14 @@ cp /etc/resolv.conf "$MNT/etc/resolv.conf"
 printf '#!/bin/sh\nexit 101\n' > "$MNT/usr/sbin/policy-rc.d"
 chmod 755 "$MNT/usr/sbin/policy-rc.d"
 cp "$DEB" "$MNT/tmp/airoxr-edge.deb"
+# Without binfmt's F flag the kernel looks for the interpreter inside the chroot.
+BINFMT=/proc/sys/fs/binfmt_misc/qemu-aarch64
+INTERP="$(sed -n 's/^interpreter //p' "$BINFMT")"
+COPIED_INTERP=""
+if ! grep -q '^flags:.*F' "$BINFMT" && [ ! -e "$MNT$INTERP" ]; then
+    mkdir -p "$MNT$(dirname "$INTERP")" && cp "$INTERP" "$MNT$INTERP" && COPIED_INTERP="$MNT$INTERP"
+fi
+say "binfmt: $INTERP ($(sed -n 's/^flags: //p' "$BINFMT"))"
 
 say "installing the real-time raspi kernel and $(basename "$DEB") (qemu-user chroot)"
 chroot "$MNT" /usr/bin/env DEBIAN_FRONTEND=noninteractive bash -euxc '
@@ -126,7 +134,7 @@ Before the first boot:
   Ubuntu Raspberry Pi image.
 TXT
 
-rm -f "$MNT/usr/sbin/policy-rc.d" "$MNT/etc/resolv.conf"
+rm -f "$MNT/usr/sbin/policy-rc.d" "$MNT/etc/resolv.conf" ${COPIED_INTERP:+"$COPIED_INTERP"}
 [ -n "$RESOLV_SAVED" ] && mv "$MNT/etc/resolv.conf.airoxr" "$MNT/etc/resolv.conf"
 
 say "checking the image"
