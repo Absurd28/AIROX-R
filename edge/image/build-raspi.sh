@@ -163,13 +163,28 @@ say "   kernels in /boot: $kernels"
 check "the only kernel is the real-time one" '[ -n "$kernels" ] && ! echo "$kernels" | tr " " "\n" | grep -v "^$" | grep -vq realtime'
 rt="$(ls "$MNT"/boot/vmlinuz-*realtime* 2>/dev/null | tail -1)"
 check "its config has CONFIG_PREEMPT_RT=y" 'grep -q "^CONFIG_PREEMPT_RT=y" "$MNT/boot/config-${rt##*/vmlinuz-}"'
-say "   boot partition: $(ls "$MNT/boot/firmware" | tr '\n' ' ')"
-check "the boot partition's kernel is the real-time one" \
-    'cmp -s "$MNT/boot/firmware/vmlinuz" "$rt" || { zcat "$rt" 2>/dev/null | cmp -s - "$MNT/boot/firmware/vmlinuz"; }'
+# Ubuntu 26.04's Pi boot partition has an A/B layout (autoboot.txt, current/,
+# maybe new/): every kernel on it must be the real-time one.
+kver() {  # the "Linux version" string inside a (possibly gzipped) kernel
+    if gzip -t "$1" 2>/dev/null; then zcat "$1"; else cat "$1"; fi | strings | grep -m1 -o "Linux version [^ ]*"
+}
+say "   boot partition: $(cd "$MNT/boot/firmware" && find . -maxdepth 2 \( -name 'vmlinuz*' -o -name 'initrd*' -o -name 'autoboot.txt' -o -type d \) | sort | tr '\n' ' ')"
+[ -f "$MNT/boot/firmware/autoboot.txt" ] && say "   autoboot.txt: $(tr '\n' ' ' < "$MNT/boot/firmware/autoboot.txt")"
+fw_kernels="$(find "$MNT/boot/firmware" -name 'vmlinuz*' -type f | sort)"
+fw_bad=0
+for k in $fw_kernels; do
+    v="$(kver "$k" || true)"
+    say "   ${k#"$MNT"}: ${v:-no version string}"
+    echo "$v" | grep -q raspi-realtime || fw_bad=1
+done
+check "every kernel on the boot partition is the real-time one" '[ -n "$fw_kernels" ] && [ "$fw_bad" = 0 ]'
 check "the services are enabled" \
     '[ "$(systemctl --root="$MNT" is-enabled airoxr-zenohd airoxr-base-controller airoxr-operator-key | tr "\n" " ")" = "enabled enabled enabled " ]'
 check "the airoxr user exists" 'grep -q "^airoxr:" "$MNT/etc/passwd"'
-check "edge.env is root:airoxr 0640" '[ "$(stat -c "%U:%G %a" "$MNT/etc/airoxr/edge.env")" = "root:airoxr 640" ]'
+# Numbers, not names: the host's /etc/group has no airoxr.
+airoxr_gid="$(awk -F: '$1 == "airoxr" {print $3}' "$MNT/etc/group")"
+say "   edge.env: $(stat -c "uid %u gid %g mode %a" "$MNT/etc/airoxr/edge.env") (airoxr gid ${airoxr_gid:-none})"
+check "edge.env is root:airoxr 0640" '[ -n "$airoxr_gid" ] && [ "$(stat -c "%u:%g %a" "$MNT/etc/airoxr/edge.env")" = "0:$airoxr_gid 640" ]'
 check "no operator key is set in the image" '! grep -q "^AIROXR_OPERATOR_KEY=" "$MNT/etc/airoxr/edge.env"'
 check "base_controller is an arm64 program" \
     '[ "$(od -An -tu2 -j18 -N2 "$MNT/usr/lib/airoxr/base_controller" | tr -d " ")" = 183 ]'
