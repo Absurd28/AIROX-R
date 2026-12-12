@@ -19,6 +19,12 @@
 #      to the charger" by text, with the operator's arming and read-back, and
 #      the navigator finishing with llama-server killed
 #      (tests/integration/assistant_drive.sh --edge --real)
+#   9. the same by voice: a spoken "drive to the charger" and a spoken "yes"
+#      (synthetic user), whisper.cpp and Kokoro on the host, the robot side
+#      in the guest (tests/integration/assistant_drive.sh --edge --voice;
+#      needs scripts/get-whisper.sh, scripts/get-voice-models.sh and
+#      AIROXR_TTS_PYTHON). The network stays on here: the guest is reached
+#      through QEMU's port forwards on the host's loopback.
 #
 #   tests/integration/edge_vm.sh [--build] [arm64-build-dir] [host-build-dir]
 #
@@ -212,6 +218,12 @@ say "8. AIRA-R on the host, with its model, drives the guest's robot side"
 if ! AIROXR_EDGE_UP=1 AIROXR_PYTHON="$PY" bash "$AIROXR_REPO/tests/integration/assistant_drive.sh" \
         --edge --real "$HOST_BUILD" | sed 's/^/edge_vm:    /'; then
     fail "AIRA-R's drive failed"
+fi
+
+say "9. the same by voice"
+if ! AIROXR_EDGE_UP=1 AIROXR_PYTHON="$PY" bash "$AIROXR_REPO/tests/integration/assistant_drive.sh" \
+        --edge --voice "$HOST_BUILD" | sed 's/^/edge_vm:    /'; then
+    fail "AIRA-R's drive by voice failed"
 fi
 
 say "passed (edge, arm64 QEMU)"

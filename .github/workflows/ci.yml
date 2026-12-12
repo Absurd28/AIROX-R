@@ -105,6 +105,16 @@ jobs:
         with:
           path: ~/.cache/airoxr-models
           key: model-${{ hashFiles('scripts/get-model.sh') }}
+      - name: Cache whisper.cpp (v1.9.5, CPU build) for AIRA-R's voice
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-whisper
+          key: whisper-${{ runner.os }}-${{ hashFiles('scripts/get-whisper.sh') }}
+      - name: Cache the voice models (whisper base.en, Kokoro; SHA-256 pinned)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-voice-models
+          key: voice-models-${{ hashFiles('scripts/get-voice-models.sh') }}
       - name: Install QEMU (arm64), the cross-compiler and the simulator
         run: |
           sudo apt-get update
@@ -114,6 +124,10 @@ jobs:
           scripts/get-zenohd.sh --aarch64
           scripts/get-llama.sh
           scripts/get-model.sh
+          scripts/get-whisper.sh
+          scripts/get-voice-models.sh
+          python -m venv ~/airoxr-voice-venv
+          ~/airoxr-voice-venv/bin/pip install -r requirements-voice.txt
       - name: Cross-build the package and Core's tests (arm64)
         run: |
           cmake --preset edge-arm64 -B "$HOME/.cache/airoxr-edge/build" -DPython3_EXECUTABLE="$(command -v python)"
@@ -127,7 +141,9 @@ jobs:
         env:
           # The first boot took 1185 s and 2820 s in two runs (software emulation).
           AIROXR_EDGE_BUILD_TIMEOUT: "7200"
-        run: AIROXR_PYTHON="$(command -v python)" tests/integration/edge_vm.sh --build
+        run: |
+          AIROXR_PYTHON="$(command -v python)" AIROXR_TTS_PYTHON=~/airoxr-voice-venv/bin/python \
+              tests/integration/edge_vm.sh --build
       - name: ROS 2 drives the rover through the Edge guest
         run: |
           docker pull ros:lyrical-ros-base

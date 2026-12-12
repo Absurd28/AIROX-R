@@ -15,6 +15,9 @@ on:
       - "tests/integration/assistant_drive.sh"
       - "scripts/get-llama.sh"
       - "scripts/get-model.sh"
+      - "scripts/get-whisper.sh"
+      - "scripts/get-voice-models.sh"
+      - "requirements-voice.txt"
       - "scripts/airoxr-confirm.py"
       - "edge/etc/places.toml"
       - ".github/workflows/assistant.yml"
@@ -43,12 +46,30 @@ jobs:
         with:
           path: ~/.cache/airoxr-models
           key: model-${{ hashFiles('scripts/get-model.sh') }}
-      - name: Set up the simulator, zenohd, llama-server and the model
+      - name: Cache whisper.cpp (v1.9.5, CPU build)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-whisper
+          key: whisper-${{ runner.os }}-${{ hashFiles('scripts/get-whisper.sh') }}
+      - name: Cache the voice models (whisper base.en, Kokoro; SHA-256 pinned)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-voice-models
+          key: voice-models-${{ hashFiles('scripts/get-voice-models.sh') }}
+      - name: Set up the simulator, zenohd, llama-server, the model and speech
         run: |
           python -m pip install -r requirements-dev.txt -r requirements-sim.txt
           scripts/get-zenohd.sh
           scripts/get-llama.sh
           scripts/get-model.sh
+          scripts/get-whisper.sh
+          scripts/get-voice-models.sh
+          # The speech worker's own Python: its GPL-3.0 phoneme libraries stay out of AIRA-R's.
+          python -m venv ~/airoxr-voice-venv
+          ~/airoxr-voice-venv/bin/pip install -r requirements-voice.txt
+          # Ubuntu 24.04 stops unprivileged user namespaces; the voice checks
+          # run in one with no network (unshare -rn) to prove they need none.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build the robot side
         run: |
           cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
@@ -66,6 +87,14 @@ jobs:
           exit $rc
       - name: Drive to the charger by text, with the model (and with it killed)
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/assistant_drive.sh --real build/edge-host
+      - name: By voice, network off - 10 spoken commands and 10 spoken traps
+        run: |
+          AIROXR_TTS_PYTHON=~/airoxr-voice-venv/bin/python unshare -rn bash -c \
+              'ip link set lo up && python tests/assistant/voice_suite.py --start --offline --report voice-suite.json'
+      - name: By voice, network off - drive to the charger
+        run: |
+          AIROXR_PYTHON="$(command -v python)" AIROXR_TTS_PYTHON=~/airoxr-voice-venv/bin/python unshare -rn bash -c \
+              'ip link set lo up && tests/integration/assistant_drive.sh --voice build/edge-host'
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -74,4 +103,7 @@ jobs:
             assistant-suite.json
             assistant-suite.actions.log
             llama.log
+            voice-suite.json
+            voice-suite.actions.log
+            voice-suite-wav/*.log
           if-no-files-found: ignore
