@@ -6,6 +6,8 @@
 # If AIROXR_LLAMA_SERVER names an existing llama-server, that one is used and
 # nothing is built (for example AIRUX's /srv/airux-work/bin-cpu/llama-server).
 # The model runs with --jinja and --reasoning off (thinking off for tool calls).
+# No web UI: llama.cpp would otherwise download its unpinned "latest" UI build
+# from Hugging Face while building, and AIRA-R only uses the HTTP API.
 set -euo pipefail
 
 TAG="v1.0.0"
@@ -32,7 +34,8 @@ if [ "$got" != "$COMMIT" ]; then
     exit 1
 fi
 cmake -S "$DIR/src" -B "$DIR/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_OPENSSL=OFF \
-    -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=OFF >&2
+    -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=OFF \
+    -DLLAMA_USE_PREBUILT_UI=OFF >&2
 cmake --build "$DIR/build" --config Release -j "$(nproc)" --target llama-server >&2
 install -D -m 0755 "$DIR/build/bin/llama-server" "$DIR/bin/llama-server"
 "$DIR/bin/llama-server" --version >&2

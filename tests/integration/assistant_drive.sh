@@ -21,7 +21,11 @@
 #      on disk as bad-signature), stays disarmed, and AIRA-R does not say armed
 #   6. with AIRA-R killed mid-drive, the navigator still gets there
 #
-#   tests/integration/assistant_drive.sh [--real] [host-build-dir]   (default: build/edge-host)
+#   tests/integration/assistant_drive.sh [--real] [--edge] [host-build-dir]   (default: build/edge-host)
+#
+# --edge runs base_controller and the navigator as the services of the Edge
+# image in QEMU's arm64 virt machine (see nav_drive.sh --edge); AIRA-R, the
+# confirmer and the model stay on the host.
 #
 # --real uses the real model instead (Qwen3.5-2B in llama-server, from
 # scripts/get-llama.sh and scripts/get-model.sh, started here) and checks:
@@ -40,15 +44,23 @@ set -euo pipefail
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 REAL=0
-if [ "${1:-}" = "--real" ]; then
-    REAL=1
+TARGET=linux
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --real) REAL=1 ;;
+        --edge) TARGET=edge ;;
+        *) break ;;
+    esac
     shift
-fi
+done
 BUILD="${1:-$AIROXR_REPO/build/edge-host}"
 PY="${AIROXR_PYTHON:-python3}"
 ZENOHD="${AIROXR_ZENOHD:-$HOME/.cache/airoxr-zenohd/zenohd}"
 PORT="${AIROXR_TEST_PORT:-7447}"
 LLM_PORT="${AIROXR_TEST_LLM_PORT:-18080}"
+if [ "$TARGET" = edge ]; then
+    PORT="$AIROXR_EDGE_ZENOH_PORT"
+fi
 LOCATOR="tcp/127.0.0.1:$PORT"
 LOGS="$(mktemp -d)"
 export AIROXR_ZENOH_LOCATOR="$LOCATOR"
@@ -56,14 +68,25 @@ export AIROXR_ASSISTANT_LOG="$LOGS/assistant.log"
 
 pids=()
 cleanup() {
+    [ "$TARGET" = edge ] && [ "${AIROXR_EDGE_UP:-0}" != 1 ] && airoxr_edge_stop
     for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
     wait 2>/dev/null || true
 }
 trap cleanup EXIT
 
 say() { echo "assistant_drive: $*"; }
+# --edge: the services' output is in the guest's journal; only this run's
+# invocation of each counts. refresh copies it to base.log and nav.log.
+refresh() {
+    [ "$TARGET" = edge ] || return 0
+    airoxr_edge_ssh "journalctl _SYSTEMD_INVOCATION_ID=$BASE_INV -o cat --no-pager" \
+        > "$LOGS/base.log" 2>/dev/null || true
+    airoxr_edge_ssh "journalctl _SYSTEMD_INVOCATION_ID=$NAV_INV -o cat --no-pager" \
+        > "$LOGS/nav.log" 2>/dev/null || true
+}
 fail() {
     say "FAILED: $*"
+    [ "$TARGET" = edge ] && [ -n "${NAV_INV:-}" ] && refresh
     for f in "$LOGS"/aira-*.out "$LOGS"/confirm-*.log "$LOGS"/nav.log "$LOGS"/base.log; do
         [ -f "$f" ] && { echo "--- $f"; tail -25 "$f"; }
     done
@@ -77,7 +100,8 @@ dist() { "$PY" -c 'import math,sys
 a=list(map(float,sys.argv[1].split())); b=list(map(float,sys.argv[2].split()))
 print("%.4f" % math.hypot(b[0]-a[0], b[1]-a[1]))' "$1" "$2"; }
 lt() { "$PY" -c 'import sys; sys.exit(0 if abs(float(sys.argv[1])) < float(sys.argv[2]) else 1)' "$1" "$2"; }
-baselogged() { grep -aq "log: $1" "$LOGS/base.log"; }
+baselogged() { refresh; grep -aq "log: $1" "$LOGS/base.log"; }
+count() { refresh; grep -c "nav: $1" "$LOGS/nav.log" || true; }
 
 # confirmer NAME KEY ANSWER: one scripted operator answer, in the background
 CONFIRM_PID=""
@@ -113,28 +137,50 @@ say "building base_controller and the navigator in $BUILD"
 { cmake "$BUILD" && cmake --build "$BUILD" --target base_controller navigator; } \
     > "$LOGS/build.log" 2>&1 || { cat "$LOGS/build.log"; exit 1; }
 
-say "making an operator key, and a second key the base does not trust"
-"$PY" "$AIROXR_REPO/scripts/airoxr-token.py" keygen --out "$LOGS/operator.key" > "$LOGS/operator.pub"
+say "a key the base does not trust"
 "$PY" "$AIROXR_REPO/scripts/airoxr-token.py" keygen --out "$LOGS/forger.key" > /dev/null
-say "starting zenohd on $LOCATOR"
-"$ZENOHD" --listen "$LOCATOR" --no-multicast-scouting --cfg 'scouting/gossip/enabled:false' \
-    > "$LOGS/zenohd.log" 2>&1 &
-pids+=($!)
+if [ "$TARGET" = edge ]; then
+    say "using the Edge test image's operator key"
+    cp "$AIROXR_EDGE_TEST/operator.key" "$LOGS/operator.key"
+    if [ "${AIROXR_EDGE_UP:-0}" != 1 ]; then
+        say "booting the Edge image in QEMU (arm64)"
+        airoxr_edge_boot "$AIROXR_EDGE_IMAGE" "$LOGS" || fail "the Edge guest did not boot"
+    fi
+    say "using the Edge guest's zenohd through $LOCATOR"
+else
+    say "making an operator key"
+    "$PY" "$AIROXR_REPO/scripts/airoxr-token.py" keygen --out "$LOGS/operator.key" > "$LOGS/operator.pub"
+    say "starting zenohd on $LOCATOR"
+    "$ZENOHD" --listen "$LOCATOR" --no-multicast-scouting --cfg 'scouting/gossip/enabled:false' \
+        > "$LOGS/zenohd.log" 2>&1 &
+    pids+=($!)
+fi
 airoxr_wait_port "$PORT" || fail "zenohd did not start"
 say "starting the simulator"
 "$PY" "$AIROXR_REPO/sim/airoxr_sim.py" --connect "$LOCATOR" > "$LOGS/sim.log" 2>&1 &
 pids+=($!)
 pose > /dev/null || fail "no pose from the simulator"
-say "starting base_controller and the navigator"
-AIROXR_OPERATOR_KEY="$(cat "$LOGS/operator.pub")" \
-    "$BUILD/apps/base_controller/linux/base_controller" > "$LOGS/base.log" 2>&1 &
-pids+=($!)
-"$BUILD/apps/navigator/navigator" > "$LOGS/nav.log" 2>&1 &
-pids+=($!)
+say "starting base_controller and the navigator ($TARGET)"
+if [ "$TARGET" = edge ]; then
+    # Both wait for inputs at start; restart them now that the simulator runs.
+    airoxr_edge_ssh sudo systemctl restart airoxr-base-controller airoxr-navigator \
+        || fail "cannot restart the services"
+    BASE_INV="$(airoxr_edge_ssh systemctl show -p InvocationID --value airoxr-base-controller)"
+    NAV_INV="$(airoxr_edge_ssh systemctl show -p InvocationID --value airoxr-navigator)"
+    [ -n "$BASE_INV" ] && [ -n "$NAV_INV" ] || fail "no invocation ids for the services"
+else
+    AIROXR_OPERATOR_KEY="$(cat "$LOGS/operator.pub")" \
+        "$BUILD/apps/base_controller/linux/base_controller" > "$LOGS/base.log" 2>&1 &
+    pids+=($!)
+    "$BUILD/apps/navigator/navigator" > "$LOGS/nav.log" 2>&1 &
+    pids+=($!)
+fi
 for _ in $(seq 600); do
+    [ "$TARGET" = edge ] && { refresh; sleep 0.9; }
     grep -aq "base_controller: ready" "$LOGS/base.log" && grep -aq "navigator: ready" "$LOGS/nav.log" && break
     sleep 0.1
 done
+grep -aq "base_controller: ready" "$LOGS/base.log" || fail "base_controller is not ready"
 grep -aq "navigator: ready" "$LOGS/nav.log" || fail "the navigator is not ready"
 sleep 1
 read -r cx cy < <(place charger)
@@ -170,7 +216,6 @@ if [ "$REAL" = 1 ]; then
 
     say "3. llama-server killed mid-drive: the navigator still gets there"
     read -r wx wy < <(place workbench)
-    count() { grep -c "nav: $1" "$LOGS/nav.log" || true; }
     driving0="$(count driving)"
     arrived0="$(count arrived)"
     "$PY" "$AIROXR_REPO/assistant/airoxr-assistant" --connect "$LOCATOR" \
@@ -196,7 +241,7 @@ if [ "$REAL" = 1 ]; then
     aira stop2 yes "stop"
     grep -q "AIRA-R: Stopped: odometry shows the robot standing still" "$LOGS/aira-stop2.out" \
         || fail "stop did not work with llama-server down"
-    say "PASSED (4/4, Qwen3.5-2B): stop without a model; asked once, operator arming, at the charger by ground truth, read back; navigator finishes without the model; stop with the model down"
+    say "PASSED (4/4, Qwen3.5-2B, $TARGET): stop without a model; asked once, operator arming, at the charger by ground truth, read back; navigator finishes without the model; stop with the model down"
     exit 0
 fi
 
@@ -218,12 +263,12 @@ lt "$d" 0.25 || fail "the rover is $d m from the charger"
 
 say "3. you say no: no goal, no motion"
 p0="$(pose)"
-goals0="$(grep -c "nav: driving" "$LOGS/nav.log" || true)"
+goals0="$(count driving)"
 model no "[$(step go_to '{"place": "workbench"}'), $(step reply '{"text": "Okay, staying put."}')]"
 aira no no "go to the workbench"
 grep -q "Not done: go_to needs your yes, and it was not given." "$LOGS/aira-no.out" || fail "no refusal line"
 sleep 1
-[ "$(grep -c "nav: driving" "$LOGS/nav.log" || true)" = "$goals0" ] || fail "a goal was sent without a yes"
+[ "$(count driving)" = "$goals0" ] || fail "a goal was sent without a yes"
 lt "$(dist "$p0" "$(pose)")" 0.01 || fail "the rover moved without a yes"
 
 say "4. the operator says no: the base stays disarmed"
@@ -252,7 +297,6 @@ aira arm2 yes "arm the base"
 grep -q "Verified: the base reports itself armed." "$LOGS/aira-arm2.out" || fail "re-arming failed"
 read -r wx wy < <(place workbench)
 model kill "[$(step go_to '{"place": "workbench"}'), $(step reply '{"text": "Done."}')]"
-count() { grep -c "nav: $1" "$LOGS/nav.log" || true; }
 driving0="$(count driving)"
 arrived0="$(count arrived)"
 "$PY" "$AIROXR_REPO/assistant/airoxr-assistant" --connect "$LOCATOR" \
@@ -271,4 +315,4 @@ d="$(dist "$wx $wy" "$(pose)")"
 say "   ground truth: $d m from the workbench"
 lt "$d" 0.25 || fail "with AIRA-R gone the rover did not reach the workbench ($d m)"
 
-say "PASSED (6/6): stop without a model; ask, operator arming, drive and read-back; no yes, no motion; operator no; forged token refused; navigator finishes without AIRA-R"
+say "PASSED (6/6, $TARGET): stop without a model; ask, operator arming, drive and read-back; no yes, no motion; operator no; forged token refused; navigator finishes without AIRA-R"

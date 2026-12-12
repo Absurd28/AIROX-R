@@ -7,7 +7,8 @@
 //   /base/arm     airoxr_msgs/ArmRequest in  arming needs a signed token
 //   /imu          sensor_msgs/Imu       out  25 Hz
 //   /joint_states sensor_msgs/JointState out 25 Hz, left_wheel and right_wheel
-//   /odom         nav_msgs/Odometry     out 25 Hz, wheel odometry: distance from
+//   /odom         nav_msgs/Odometry     out 25 Hz (CONFIG_AIROXR_BASE_ODOM_HZ), wheel odometry:
+//   distance from
 //                                            the encoders, heading from the gyro
 //   /base/state   airoxr_msgs/BaseState out 2 Hz: armed, devices ready, envelope,
 //                                            the last refusal or stop
@@ -58,8 +59,9 @@ struct Config {
     double max_linear_m_s = CONFIG_AIROXR_BASE_MAX_LINEAR_MM_S / 1000.0;
     double max_angular_rad_s = CONFIG_AIROXR_BASE_MAX_ANGULAR_MRAD_S / 1000.0;
     std::int64_t deadman_ns = CONFIG_AIROXR_BASE_DEADMAN_MS * 1'000'000LL;
-    std::int64_t period_ns = 20'000'000;   ///< control loop: 50 Hz
-    std::uint32_t pwm_period_ns = 50'000;  ///< 20 kHz
+    std::int64_t period_ns = 20'000'000;                         ///< control loop: 50 Hz
+    std::uint32_t odom_every = 50 / CONFIG_AIROXR_BASE_ODOM_HZ;  ///< periods per /odom
+    std::uint32_t pwm_period_ns = 50'000;                        ///< 20 kHz
     std::int64_t stall_ns = 1'000'000'000;
     const char* target = "base";   ///< the target named in tokens and the log
     bool fault_injection = false;  ///< subscribe to /base/fault (tests only)

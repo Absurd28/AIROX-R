@@ -215,6 +215,15 @@ config AIROXR_BASE_DEADMAN_MS
 	range 50 5000
 	default 500
 
+config AIROXR_BASE_ODOM_HZ
+	int "How often /odom is published (Hz)"
+	range 1 50
+	default 25
+	help
+	  Odometry is integrated every control period (50 Hz) whatever this is;
+	  only publishing is slower. An Odometry is about 730 bytes, so a slow
+	  link (the ESP32-S3 under QEMU, on a 921600-baud serial line) uses less.
+
 config AIROXR_BASE_OPERATOR_KEY
 	string "Operator public key (Ed25519, 64 hex digits, key id 1)"
 	default ""

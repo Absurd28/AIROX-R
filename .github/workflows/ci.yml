@@ -95,6 +95,16 @@ jobs:
         with:
           path: ~/.cache/airoxr-edge/dl
           key: edge-dl-${{ hashFiles('edge/image/common.sh') }}
+      - name: Cache llama.cpp (v1.0.0, CPU build) for AIRA-R
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-llama
+          key: llama-${{ runner.os }}-${{ hashFiles('scripts/get-llama.sh') }}
+      - name: Cache AIRA-R's model (Qwen3.5-2B Q4_K_M, SHA-256 pinned)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-models
+          key: model-${{ hashFiles('scripts/get-model.sh') }}
       - name: Install QEMU (arm64), the cross-compiler and the simulator
         run: |
           sudo apt-get update
@@ -102,6 +112,8 @@ jobs:
             g++-aarch64-linux-gnu openssh-client
           python -m pip install -r requirements-dev.txt -r requirements-sim.txt
           scripts/get-zenohd.sh --aarch64
+          scripts/get-llama.sh
+          scripts/get-model.sh
       - name: Cross-build the package and Core's tests (arm64)
         run: |
           cmake --preset edge-arm64 -B "$HOME/.cache/airoxr-edge/build" -DPython3_EXECUTABLE="$(command -v python)"

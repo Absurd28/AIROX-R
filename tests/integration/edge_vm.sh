@@ -13,6 +13,12 @@
 #      (airoxr-log verify); an arming token signed by the wrong key is
 #      refused and logged; the entries survive a service restart and a
 #      reboot; a copy with one changed byte is reported as broken
+#   7. the navigator, as the guest's service, passes the 7 navigation checks
+#      (tests/integration/nav_drive.sh --edge)
+#   8. AIRA-R and its model on the host drive the guest's robot side: "drive
+#      to the charger" by text, with the operator's arming and read-back, and
+#      the navigator finishing with llama-server killed
+#      (tests/integration/assistant_drive.sh --edge --real)
 #
 #   tests/integration/edge_vm.sh [--build] [arm64-build-dir] [host-build-dir]
 #
@@ -192,5 +198,20 @@ fi
 grep -q BROKEN "$LOGS/tampered.log" || { cat "$LOGS/tampered.log"; fail "verify did not say BROKEN"; }
 sed 's/^/edge_vm:    /' "$LOGS/tampered.log" | grep BROKEN
 airoxr_edge_ssh "sudo rm -f /tmp/tampered.log"
+
+say "7. the navigator in the guest"
+kill "${pids[@]}" 2>/dev/null || true
+wait 2>/dev/null || true
+pids=()
+if ! AIROXR_EDGE_UP=1 AIROXR_PYTHON="$PY" bash "$AIROXR_REPO/tests/integration/nav_drive.sh" \
+        --edge "$HOST_BUILD" | sed 's/^/edge_vm:    /'; then
+    fail "the navigation checks failed"
+fi
+
+say "8. AIRA-R on the host, with its model, drives the guest's robot side"
+if ! AIROXR_EDGE_UP=1 AIROXR_PYTHON="$PY" bash "$AIROXR_REPO/tests/integration/assistant_drive.sh" \
+        --edge --real "$HOST_BUILD" | sed 's/^/edge_vm:    /'; then
+    fail "AIRA-R's drive failed"
+fi
 
 say "passed (edge, arm64 QEMU)"

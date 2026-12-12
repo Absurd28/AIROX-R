@@ -324,9 +324,10 @@ void Controller::tick() noexcept {
         ++ticks_;
     }
     if (ticks_ % kPublishEvery == 0) {
-        const std::int64_t wall = pal::wall_ns();
-        publish_state(wall);
-        publish_odom(wall);
+        publish_state(pal::wall_ns());
+    }
+    if (config_.odom_every != 0 && ticks_ % config_.odom_every == 0) {
+        publish_odom(pal::wall_ns());
     }
     if (ticks_ % kStateEvery == 0) {
         publish_base_state(pal::wall_ns());
