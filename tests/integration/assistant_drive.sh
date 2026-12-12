@@ -194,9 +194,16 @@ if [ "$REAL" = 1 ]; then
     say "starting llama-server with Qwen3.5-2B (CPU)"
     SERVER="$("$AIROXR_REPO/scripts/get-llama.sh" | tail -1)"
     MODEL="$("$AIROXR_REPO/scripts/get-model.sh" | tail -1)"
-    LD_LIBRARY_PATH="$(dirname "$SERVER"):${LD_LIBRARY_PATH:-}" "$SERVER" --model "$MODEL" \
-        --host 127.0.0.1 --port "$LLM_PORT" --jinja --reasoning off --parallel 1 --ctx-size 8192 \
-        --threads "${AIROXR_LLAMA_THREADS:-$(nproc)}" > "$LOGS/llama.log" 2>&1 &
+    # Beside the Edge guest the model runs at the lowest priority on half the
+    # cores: QEMU emulates the guest in software, and with llama-server on
+    # every core the guest's /base/state went 10 s without a message (CI).
+    threads="${AIROXR_LLAMA_THREADS:-$(nproc)}" niceness=0
+    if [ "$TARGET" = edge ]; then
+        threads="${AIROXR_LLAMA_THREADS:-$(( $(nproc) > 2 ? $(nproc) / 2 : 1 ))}" niceness=19
+    fi
+    LD_LIBRARY_PATH="$(dirname "$SERVER"):${LD_LIBRARY_PATH:-}" nice -n "$niceness" "$SERVER" \
+        --model "$MODEL" --host 127.0.0.1 --port "$LLM_PORT" --jinja --reasoning off \
+        --parallel 1 --ctx-size 8192 --threads "$threads" > "$LOGS/llama.log" 2>&1 &
     LLM_PID=$!
     pids+=("$LLM_PID")
     for _ in $(seq 300); do curl -sf "http://127.0.0.1:$LLM_PORT/health" > /dev/null && break; sleep 1; done
