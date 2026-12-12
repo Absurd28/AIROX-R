@@ -53,15 +53,30 @@ trap cleanup EXIT
 say "fetching Ubuntu's raspi image (checked against the pinned SHA-256)"
 XZ="$EDGE_DL/$(basename "$EDGE_RASPI_IMG_URL")"
 fetch_verified "$EDGE_RASPI_IMG_URL" "$EDGE_RASPI_IMG_SHA256" "$XZ"
-say "unpacking and adding 2 GiB to the root partition"
+say "unpacking"
 xz -dc "$XZ" > "$OUT"
-truncate -s +2G "$OUT"
-parted -s "$OUT" resizepart 2 100%
+parted -s "$OUT" unit MiB print | sed 's/^/build-raspi:    /'
+# The partitions by file system label: system-boot (FAT) and writable (root).
 LOOP="$(losetup --find --show --partscan "$OUT")"
-e2fsck -fy "${LOOP}p2" > /dev/null || [ $? -le 1 ]
-resize2fs "${LOOP}p2" > /dev/null
-mount "${LOOP}p2" "$MNT"
-mount "${LOOP}p1" "$MNT/boot/firmware"
+udevadm settle 2>/dev/null || true
+lsblk -o NAME,SIZE,FSTYPE,LABEL "$LOOP" | sed 's/^/build-raspi:    /'
+part_by_label() { blkid -o device -t "LABEL=$1" "$LOOP"p* 2>/dev/null | head -1; }
+BOOT_DEV="$(part_by_label system-boot)"
+ROOT_DEV="$(part_by_label writable)"
+[ -n "$BOOT_DEV" ] && [ -n "$ROOT_DEV" ] || die "no system-boot or writable partition"
+ROOT_NUM="${ROOT_DEV##*p}"
+say "adding 2 GiB to the root partition ($ROOT_DEV)"
+losetup -d "$LOOP"; LOOP=""
+truncate -s +2G "$OUT"
+parted -s "$OUT" resizepart "$ROOT_NUM" 100%
+LOOP="$(losetup --find --show --partscan "$OUT")"
+udevadm settle 2>/dev/null || true
+ROOT_DEV="${LOOP}p$ROOT_NUM"; BOOT_DEV="$LOOP"p"${BOOT_DEV##*p}"
+e2fsck -fy "$ROOT_DEV" > /dev/null || [ $? -le 1 ]
+resize2fs "$ROOT_DEV" > /dev/null
+mount "$ROOT_DEV" "$MNT"
+mkdir -p "$MNT/boot/firmware"
+mount "$BOOT_DEV" "$MNT/boot/firmware"
 for m in dev dev/pts proc sys; do mount --bind "/$m" "$MNT/$m"; done
 
 # Name resolution in the chroot, and no services started by package scripts.

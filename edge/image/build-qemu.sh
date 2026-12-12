@@ -78,7 +78,49 @@ python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$WORK/seed" \
     > "$WORK/http.log" 2>&1 &
 pids+=($!)
 
-"$EDGE_QEMU_IMG" create -q -f qcow2 -F qcow2 -b "$EDGE_BASE_IMG" "$WORK/disk.qcow2" 12G
+# Under software emulation udev can take minutes to name the disk's
+# partitions, longer than systemd's 90 s device timeout: /boot and /boot/efi
+# then fail to mount and the guest stops in emergency mode. Before the first
+# boot, a systemd drop-in raising the timeout to 10 minutes goes into a raw
+# copy of the cloud image (debugfs, no root). Only this emulated image has it.
+say "adding the emulation drop-in (device timeout 10 min) to a copy of the cloud image"
+PATH="$PATH:/usr/sbin:/sbin"
+command -v debugfs > /dev/null || { say "FAILED: needs debugfs (e2fsprogs)"; exit 1; }
+"$EDGE_QEMU_IMG" convert -O raw "$EDGE_BASE_IMG" "$WORK/base.raw"
+ROOT_OFFSET="$(python3 - "$WORK/base.raw" <<'PY'
+import struct, sys
+with open(sys.argv[1], "rb") as f:
+    f.seek(512)
+    h = f.read(92)
+    assert h[:8] == b"EFI PART", "no GPT"
+    lba, n, size = struct.unpack_from("<QII", h, 72)
+    f.seek(lba * 512)
+    for _ in range(n):
+        e = f.read(size)
+        if e[56:128].decode("utf-16le").rstrip("\0") == "cloudimg-rootfs":
+            print(struct.unpack_from("<Q", e, 32)[0] * 512)
+            break
+PY
+)"
+[ -n "$ROOT_OFFSET" ] || { say "FAILED: no cloudimg-rootfs partition in the cloud image"; exit 1; }
+printf '[Manager]\n# AIROX-R Edge in QEMU (software emulation): udev is slow to name devices.\nDefaultDeviceTimeoutSec=600\n' \
+    > "$WORK/90-airoxr-emulated.conf"
+debugfs -w -f - "$WORK/base.raw?offset=$ROOT_OFFSET" > "$WORK/debugfs.log" 2>&1 <<DBG
+mkdir /etc/systemd/system.conf.d
+sif /etc/systemd/system.conf.d mode 040755
+sif /etc/systemd/system.conf.d uid 0
+sif /etc/systemd/system.conf.d gid 0
+write $WORK/90-airoxr-emulated.conf /etc/systemd/system.conf.d/90-airoxr-emulated.conf
+sif /etc/systemd/system.conf.d/90-airoxr-emulated.conf mode 0100644
+sif /etc/systemd/system.conf.d/90-airoxr-emulated.conf uid 0
+sif /etc/systemd/system.conf.d/90-airoxr-emulated.conf gid 0
+DBG
+debugfs -R "cat /etc/systemd/system.conf.d/90-airoxr-emulated.conf" "$WORK/base.raw?offset=$ROOT_OFFSET" 2>/dev/null \
+    | grep -q "^DefaultDeviceTimeoutSec=600" || { cat "$WORK/debugfs.log"; say "FAILED: the drop-in was not written"; exit 1; }
+e2fsck -fn "$WORK/base.raw?offset=$ROOT_OFFSET" > "$WORK/e2fsck.log" 2>&1 \
+    || { tail -20 "$WORK/e2fsck.log"; say "FAILED: the edited root file system does not check clean"; exit 1; }
+
+"$EDGE_QEMU_IMG" create -q -f qcow2 -F raw -b "$WORK/base.raw" "$WORK/disk.qcow2" 12G
 edge_qemu_args "$WORK/disk.qcow2"
 LOG="${OUT%.qcow2}.build.log"
 mkdir -p "$(dirname "$OUT")"
