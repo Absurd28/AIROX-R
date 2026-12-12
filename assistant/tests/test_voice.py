@@ -44,6 +44,22 @@ def test_vocabulary_has_this_robots_places_and_sensors():
         assert word in v
 
 
+@pytest.mark.parametrize("heard,want", [
+    ("What's the position of the left-wheel joint?", "What's the position of the left_wheel joint?"),
+    ("Read the Left Wheel.", "Read the left_wheel."),
+    ("right_wheel please", "right_wheel please"),
+    ("Turn left, wheel slowly.", "Turn left, wheel slowly."),       # punctuation between: not the name
+    ("the left-wheelbase", "the left-wheelbase"),                   # part of another word: unchanged
+])
+def test_heard_names_are_spelled_as_the_robot_spells_them(heard, want):
+    assert voice.canonical_names(heard, ["left_wheel", "right_wheel", "imu", "charger"]) == want
+
+
+def test_ears_spell_known_names():
+    ears = voice.Ears(FakeSTT(["What's the left wheel reading?"]), names=["left_wheel"])
+    assert ears.hear(Path("a.wav")) == ("What's the left_wheel reading?", "")
+
+
 class FakeSTT:
     def __init__(self, texts):
         self.texts = list(texts)

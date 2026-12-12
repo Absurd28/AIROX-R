@@ -47,6 +47,17 @@ def vocabulary(places: list[str], sensors: list[str]) -> str:
     return f"{BASE_WORDS}. Places and sensors: {extra}." if extra else BASE_WORDS + "."
 
 
+def canonical_names(text: str, names: list[str]) -> str:
+    """Write this robot's own names as they are spelled: an underscore cannot be heard, so
+    whisper writes "left_wheel" as "left-wheel" or "left wheel". Only known names change."""
+    for name in sorted(names, key=len, reverse=True):
+        parts = [re.escape(p) for p in re.split(r"[_\s-]+", name) if p]
+        if len(parts) < 2:
+            continue
+        text = re.sub(r"(?<![\w-])" + r"[\s_-]+".join(parts) + r"(?![\w-])", name, text, flags=re.I)
+    return text
+
+
 def heard_speech(text: str) -> bool:
     """False for whisper's non-speech markers, dots and empty transcripts."""
     return bool(text) and not NON_SPEECH.match(text) and bool(re.search(r"[A-Za-z0-9]", text))
@@ -127,8 +138,9 @@ class Recorder:
 class Ears:
     """Turns one recording into text, or None with the reason spoken back."""
 
-    def __init__(self, transcriber: Transcriber):
+    def __init__(self, transcriber: Transcriber, names: list[str] | None = None):
         self.stt = transcriber
+        self.names = list(names or [])
 
     def hear(self, wav: Path) -> tuple[str | None, str]:
         """(text, "") when speech was heard; (None, what to say) when not."""
@@ -138,4 +150,4 @@ class Ears:
             return None, f"I couldn't hear that: {exc}. You can still type, and typing stop always works."
         if not heard_speech(text):
             return None, DIDNT_CATCH
-        return text, ""
+        return canonical_names(text, self.names), ""

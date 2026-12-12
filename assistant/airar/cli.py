@@ -174,7 +174,8 @@ def main(argv: list[str] | None = None) -> int:
             sensors = robot.sensor_names()
         except Exception:  # no readings yet: the places still help
             sensors = []
-        ears = Ears(Transcriber(args.stt, prompt=vocabulary(sorted(robot.places), sensors)))
+        ears = Ears(Transcriber(args.stt, prompt=vocabulary(sorted(robot.places), sensors)),
+                    names=[*robot.places, *sensors])
 
     def turn(text: str) -> AgentRun:
         if is_stop(text):
