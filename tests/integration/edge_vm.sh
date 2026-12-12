@@ -44,6 +44,7 @@ trap cleanup EXIT
 say() { echo "edge_vm: $*"; }
 fail() {
     say "FAILED: $*"
+    [ -f "$LOGS/show.log" ] && { echo "--- airoxr-log show (last 15)"; tail -15 "$LOGS/show.log"; }
     [ -f "$LOGS/console.log" ] && { echo "--- console"; tail -30 "$LOGS/console.log"; }
     exit 1
 }
@@ -127,11 +128,15 @@ LOGF=/var/lib/airoxr/actions.log
 # The files, oldest first, and their entry count from airoxr-log verify.
 log_verify() { airoxr_edge_ssh "sudo sh -c 'airoxr-log verify \$(ls $LOGF.1 2>/dev/null) $LOGF'"; }
 entries() { log_verify | sed -n 's/.*: \([0-9]*\) entries.*/\1/p' | awk '{n += $1} END {print n + 0}'; }
-log_show() { airoxr_edge_ssh "sudo sh -c 'airoxr-log show \$(ls $LOGF.1 2>/dev/null) $LOGF'" 2>/dev/null; }
+# The entries, saved to $LOGS/show.log. Checks search the saved copy: grep -q
+# on a live pipe would stop ssh early, and pipefail would count that as failed.
+log_show() { airoxr_edge_ssh "sudo sh -c 'airoxr-log show \$(ls $LOGF.1 2>/dev/null) $LOGF'" > "$LOGS/show.log" 2>/dev/null; }
+logged() { grep -q -- "$1" "$LOGS/show.log"; }
 log_verify | sed 's/^/edge_vm:    /' || fail "the log after the drive is not intact"
 n1="$(entries)"
-log_show | grep -q " deny base/drive base not-armed " || fail "the drive's refusal is not in the log on disk"
-log_show | grep -q " allow base/arm base " || fail "the drive's arming is not in the log on disk"
+log_show || fail "cannot read the log on disk"
+logged " deny base/drive base not-armed " || fail "the drive's refusal is not in the log on disk"
+logged " allow base/arm base " || fail "the drive's arming is not in the log on disk"
 say "   after the drive: $n1 entries, intact"
 
 "$PY" "$AIROXR_REPO/sim/airoxr_sim.py" --connect "$LOCATOR" > "$LOGS/sim2.log" 2>&1 &
@@ -160,7 +165,8 @@ wrong="$("$PY" "$AIROXR_REPO/scripts/airoxr-token.py" sign --key "$LOGS/wrong.ke
 AIROXR_ZENOH_LOCATOR="$LOCATOR" "$HOST_BUILD/apps/teleop_cli/teleop_cli" arm "$wrong" \
     > "$LOGS/teleop6.log" 2>&1 || { cat "$LOGS/teleop6.log"; fail "teleop arm with the wrong key"; }
 sleep 2
-log_show | grep -q " deny base/arm base bad-token" || fail "the refused arming is not in the log on disk"
+log_show || fail "cannot read the log on disk"
+logged " deny base/arm base bad-token" || fail "the refused arming is not in the log on disk"
 n2="$(entries)"
 [ "$n2" -gt "$n1" ] || fail "no new entries ($n1, then $n2)"
 say "   the wrong key's arming: refused and on disk ($n2 entries)"
@@ -173,7 +179,8 @@ airoxr_edge_reboot || fail "the guest did not come back after the reboot"
 log_verify > "$LOGS/verify-reboot.log" || { cat "$LOGS/verify-reboot.log"; fail "the log is not intact after the reboot"; }
 n3="$(entries)"
 [ "$n3" -ge "$n2" ] || fail "entries lost in the reboot ($n2, then $n3)"
-log_show | grep -q " deny base/arm base bad-token" || fail "the refused arming is gone after the reboot"
+log_show || fail "cannot read the log on disk"
+logged " deny base/arm base bad-token" || fail "the refused arming is gone after the reboot"
 say "   after the reboot: $n3 entries, intact"
 
 # One changed byte in a copy (the service keeps using the real log).
