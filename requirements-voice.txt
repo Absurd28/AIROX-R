@@ -1,0 +1,9 @@
+# AIRA-R's speech worker (assistant/airar/tts_worker.py), run as a separate
+# program. The same versions AIRA pins. phonemizer and espeakng-loader are
+# GPL-3.0: AIRA-R never imports them (see NOTICE). AIRA-R itself needs none
+# of these; speech recognition is whisper.cpp's whisper-server.
+kokoro-onnx==0.6.1
+onnxruntime==1.32.0
+numpy==2.5.4
+phonemizer==3.6.0
+espeakng-loader==0.2.4
