@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Build the AIROX-R Edge image for the Raspberry Pi 5 from Ubuntu's 26.04.1
+# preinstalled raspi image (pinned SHA-256), and check it. Nothing boots it:
+# QEMU has no Pi 5 machine (decision 8).
+#
+#   sudo edge/image/build-raspi.sh --deb airoxr-edge_X_arm64.deb [--out IMG] [--keep]
+#
+# Needs root (a loop device and a chroot), qemu-user-static registered with
+# binfmt_misc for aarch64, xz, parted, e2fsprogs and network access. In a
+# chroot running under qemu-user it installs the real-time raspi kernel
+# (linux-image-raspi-realtime), removes the standard raspi kernel so the
+# real-time one is the one on the boot partition, installs the package, and
+# adds a first-boot service that reads the operator key from the boot
+# partition. Without --keep the image is deleted after the checks.
+#
+# The operator key: put its 64 hex digits in airoxr-operator.pub on the boot
+# partition (system-boot) before the first boot. Network and SSH keys use
+# Ubuntu's own network-config and user-data files there.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/common.sh"
+DEB="" OUT="" KEEP=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --deb) DEB="$2"; shift 2 ;;
+        --out) OUT="$2"; shift 2 ;;
+        --keep) KEEP=1; shift ;;
+        *) echo "usage: $0 --deb DEB [--out IMG] [--keep]" >&2; exit 2 ;;
+    esac
+done
+say() { echo "build-raspi: $*"; }
+die() { say "FAILED: $*"; exit 1; }
+[ -f "$DEB" ] || die "no package (--deb)"
+[ "$(id -u)" = 0 ] || die "needs root (loop device and chroot)"
+[ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || die "qemu-user-static is not registered for aarch64"
+OUT="${OUT:-$EDGE_DL/airoxr-edge-26.04.1-raspi-arm64.img}"
+MNT="$(mktemp -d)"
+LOOP=""
+
+cleanup() {
+    set +e
+    for m in dev/pts dev proc sys boot/firmware ""; do
+        mountpoint -q "$MNT/$m" && umount -l "$MNT/$m"
+    done
+    [ -n "$LOOP" ] && losetup -d "$LOOP"
+    rmdir "$MNT" 2>/dev/null
+    [ "$KEEP" = 1 ] || rm -f "$OUT"
+}
+trap cleanup EXIT
+
+say "fetching Ubuntu's raspi image (checked against the pinned SHA-256)"
+XZ="$EDGE_DL/$(basename "$EDGE_RASPI_IMG_URL")"
+fetch_verified "$EDGE_RASPI_IMG_URL" "$EDGE_RASPI_IMG_SHA256" "$XZ"
+say "unpacking and adding 2 GiB to the root partition"
+xz -dc "$XZ" > "$OUT"
+truncate -s +2G "$OUT"
+parted -s "$OUT" resizepart 2 100%
+LOOP="$(losetup --find --show --partscan "$OUT")"
+e2fsck -fy "${LOOP}p2" > /dev/null || [ $? -le 1 ]
+resize2fs "${LOOP}p2" > /dev/null
+mount "${LOOP}p2" "$MNT"
+mount "${LOOP}p1" "$MNT/boot/firmware"
+for m in dev dev/pts proc sys; do mount --bind "/$m" "$MNT/$m"; done
+
+# Name resolution in the chroot, and no services started by package scripts.
+RESOLV_SAVED=""
+if [ -e "$MNT/etc/resolv.conf" ] || [ -L "$MNT/etc/resolv.conf" ]; then
+    mv "$MNT/etc/resolv.conf" "$MNT/etc/resolv.conf.airoxr"; RESOLV_SAVED=1
+fi
+cp /etc/resolv.conf "$MNT/etc/resolv.conf"
+printf '#!/bin/sh\nexit 101\n' > "$MNT/usr/sbin/policy-rc.d"
+chmod 755 "$MNT/usr/sbin/policy-rc.d"
+cp "$DEB" "$MNT/tmp/airoxr-edge.deb"
+
+say "installing the real-time raspi kernel and $(basename "$DEB") (qemu-user chroot)"
+chroot "$MNT" /usr/bin/env DEBIAN_FRONTEND=noninteractive bash -euxc '
+    apt-get update -q
+    apt-get install -y -q linux-image-raspi-realtime /tmp/airoxr-edge.deb
+    # Only the real-time kernel: the boot partition gets the newest installed one.
+    std="$(dpkg-query -W -f="\${Package}\n" "linux-image-*-raspi" "linux-modules-*-raspi" 2>/dev/null || true)"
+    apt-get purge -y -q linux-image-raspi linux-raspi $std || true
+    apt-get autoremove -y -q
+    apt-get clean
+    rm -f /tmp/airoxr-edge.deb
+' > "$EDGE_DL/raspi-chroot.log" 2>&1 || { tail -40 "$EDGE_DL/raspi-chroot.log"; die "installing in the chroot"; }
+
+say "adding the first-boot operator key service"
+install -m 0755 /dev/stdin "$MNT/usr/lib/airoxr/airoxr-operator-key" <<'SCRIPT'
+#!/bin/sh
+# Copy the operator key from the boot partition into /etc/airoxr/edge.env once.
+set -eu
+f=/boot/firmware/airoxr-operator.pub
+k="$(tr -dc '0-9a-fA-F' < "$f")"
+if [ "${#k}" != 64 ]; then
+    echo "airoxr-operator-key: $f does not hold 64 hex digits; the base cannot be armed" >&2
+    exit 1
+fi
+sed -i "s/^#\{0,1\}AIROXR_OPERATOR_KEY=.*/AIROXR_OPERATOR_KEY=$k/" /etc/airoxr/edge.env
+mv "$f" "$f.applied"
+SCRIPT
+cat > "$MNT/etc/systemd/system/airoxr-operator-key.service" <<'UNIT'
+[Unit]
+Description=AIROX-R: take the operator key from the boot partition
+ConditionPathExists=/boot/firmware/airoxr-operator.pub
+Before=airoxr-base-controller.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/airoxr/airoxr-operator-key
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+chroot "$MNT" systemctl enable airoxr-operator-key.service > /dev/null 2>&1
+cat > "$MNT/boot/firmware/airoxr-README.txt" <<'TXT'
+AIROX-R Edge (Ubuntu 26.04.1, real-time kernel)
+
+Before the first boot:
+- Operator key: put the 64 hex digits of your operator's Ed25519 public key
+  in a file named airoxr-operator.pub on this partition. Without it the base
+  cannot be armed.
+- Network and SSH: edit network-config and user-data here, as for any
+  Ubuntu Raspberry Pi image.
+TXT
+
+rm -f "$MNT/usr/sbin/policy-rc.d" "$MNT/etc/resolv.conf"
+[ -n "$RESOLV_SAVED" ] && mv "$MNT/etc/resolv.conf.airoxr" "$MNT/etc/resolv.conf"
+
+say "checking the image"
+fails=0
+check() { if eval "$2"; then say "   ok: $1"; else say "   NOT OK: $1"; fails=$((fails + 1)); fi; }
+status() { chroot "$MNT" dpkg-query -W -f='${Status}' "$1" 2>/dev/null; }
+check "airoxr-edge is installed" '[ "$(status airoxr-edge)" = "install ok installed" ]'
+check "linux-image-raspi-realtime is installed" '[ "$(status linux-image-raspi-realtime)" = "install ok installed" ]'
+kernels="$(ls "$MNT"/boot/vmlinuz-* 2>/dev/null | xargs -n1 basename | tr '\n' ' ')"
+say "   kernels in /boot: $kernels"
+check "the only kernel is the real-time one" '[ -n "$kernels" ] && ! echo "$kernels" | tr " " "\n" | grep -v "^$" | grep -vq realtime'
+rt="$(ls "$MNT"/boot/vmlinuz-*realtime* 2>/dev/null | tail -1)"
+check "its config has CONFIG_PREEMPT_RT=y" 'grep -q "^CONFIG_PREEMPT_RT=y" "$MNT/boot/config-${rt##*/vmlinuz-}"'
+say "   boot partition: $(ls "$MNT/boot/firmware" | tr '\n' ' ')"
+check "the boot partition's kernel is the real-time one" \
+    'cmp -s "$MNT/boot/firmware/vmlinuz" "$rt" || { zcat "$rt" 2>/dev/null | cmp -s - "$MNT/boot/firmware/vmlinuz"; }'
+check "the services are enabled" \
+    '[ "$(systemctl --root="$MNT" is-enabled airoxr-zenohd airoxr-base-controller airoxr-operator-key | tr "\n" " ")" = "enabled enabled enabled " ]'
+check "the airoxr user exists" 'grep -q "^airoxr:" "$MNT/etc/passwd"'
+check "edge.env is root:airoxr 0640" '[ "$(stat -c "%U:%G %a" "$MNT/etc/airoxr/edge.env")" = "root:airoxr 640" ]'
+check "no operator key is set in the image" '! grep -q "^AIROXR_OPERATOR_KEY=" "$MNT/etc/airoxr/edge.env"'
+check "base_controller is an arm64 program" \
+    '[ "$(od -An -tu2 -j18 -N2 "$MNT/usr/lib/airoxr/base_controller" | tr -d " ")" = 183 ]'
+[ "$fails" = 0 ] || die "$fails checks failed (chroot log: $EDGE_DL/raspi-chroot.log)"
+if [ "$KEEP" = 1 ]; then
+    say "passed; kept $OUT (not booted: QEMU has no Pi 5)"
+else
+    say "passed; image discarded (not booted: QEMU has no Pi 5)"
+fi

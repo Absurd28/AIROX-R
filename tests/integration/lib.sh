@@ -182,3 +182,61 @@ airoxr_stop_base() {
         [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
     done
 }
+
+# AIROX-R Edge in QEMU's arm64 virt machine (edge/image). The test image and
+# its keys (operator and SSH, made for testing only) are kept in
+# AIROXR_EDGE_TEST; tests/integration/edge_vm.sh --build makes them. The
+# guest's SSH and its Zenoh router are forwarded to these host ports.
+AIROXR_EDGE_TEST="${AIROXR_EDGE_TEST:-$HOME/.cache/airoxr-edge-test}"
+AIROXR_EDGE_IMAGE="${AIROXR_EDGE_IMAGE:-$AIROXR_EDGE_TEST/edge-test.qcow2}"
+export AIROXR_EDGE_SSH_PORT="${AIROXR_EDGE_SSH_PORT:-2222}"
+export AIROXR_EDGE_ZENOH_PORT="${AIROXR_EDGE_ZENOH_PORT:-7448}"
+AIROXR_EDGE_SSH_OPTS=(-i "$AIROXR_EDGE_TEST/id_ed25519" -o StrictHostKeyChecking=no
+                      -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes
+                      -o ConnectTimeout=20)
+
+airoxr_edge_ssh() { ssh "${AIROXR_EDGE_SSH_OPTS[@]}" -p "$AIROXR_EDGE_SSH_PORT" ubuntu@127.0.0.1 "$@"; }
+# airoxr_edge_put LOCAL... REMOTE_DIR
+airoxr_edge_put() {
+    local dest="${*: -1}"
+    scp -q "${AIROXR_EDGE_SSH_OPTS[@]}" -P "$AIROXR_EDGE_SSH_PORT" "${@:1:$#-1}" "ubuntu@127.0.0.1:$dest"
+}
+
+# Wait for the guest's SSH (AIROXR_EDGE_BOOT_TIMEOUT seconds, default 900).
+airoxr_edge_wait_ssh() {
+    local deadline=$(( $(date +%s) + ${AIROXR_EDGE_BOOT_TIMEOUT:-900} ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        airoxr_edge_ssh true 2>/dev/null && return 0
+        kill -0 "$AIROXR_EDGE_PID" 2>/dev/null || { echo "lib: QEMU exited"; return 1; }
+        sleep 2
+    done
+    echo "lib: no SSH from the Edge guest"
+    return 1
+}
+
+# Boot image $1 on a new copy-on-write layer in directory $2 (console in
+# $2/console.log). Sets AIROXR_EDGE_PID; returns once SSH answers.
+airoxr_edge_boot() {
+    bash "$AIROXR_REPO/edge/image/run-qemu.sh" overlay "$1" "$2/disk.qcow2"
+    AIROXR_EDGE_PID="$(bash "$AIROXR_REPO/edge/image/run-qemu.sh" start "$2/disk.qcow2" "$2/console.log")"
+    airoxr_edge_wait_ssh
+}
+
+# Reboot the guest and wait for SSH again.
+airoxr_edge_reboot() {
+    airoxr_edge_ssh sudo systemctl reboot 2>/dev/null || true
+    sleep 10
+    airoxr_edge_wait_ssh
+}
+
+# Power the guest off (QEMU exits), or kill QEMU after 120 s.
+airoxr_edge_stop() {
+    [ -n "${AIROXR_EDGE_PID:-}" ] || return 0
+    airoxr_edge_ssh sudo systemctl poweroff 2>/dev/null || true
+    for _ in $(seq 120); do
+        kill -0 "$AIROXR_EDGE_PID" 2>/dev/null || { AIROXR_EDGE_PID=""; return 0; }
+        sleep 1
+    done
+    kill "$AIROXR_EDGE_PID" 2>/dev/null || true
+    AIROXR_EDGE_PID=""
+}

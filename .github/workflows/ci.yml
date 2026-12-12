@@ -77,6 +77,92 @@ jobs:
       - name: Check the package
         run: tests/edge/check_package.sh
 
+  # Phase 2d check: the Edge image (Ubuntu 26.04, PREEMPT_RT kernel and the
+  # airoxr-edge package) built and booted in QEMU's arm64 virt machine with
+  # software emulation; Core's arm64 tests, the simulated drive, the action
+  # log on disk, and ROS 2 driving through it. Latency is not measured here.
+  edge-qemu:
+    name: edge (arm64 QEMU image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Cache Ubuntu's cloud image and firmware (pinned SHA-256)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-edge/dl
+          key: edge-dl-${{ hashFiles('edge/image/common.sh') }}
+      - name: Install QEMU (arm64), the cross-compiler and the simulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-utils \
+            g++-aarch64-linux-gnu openssh-client
+          python -m pip install -r requirements-dev.txt -r requirements-sim.txt
+          scripts/get-zenohd.sh --aarch64
+      - name: Cross-build the package and Core's tests (arm64)
+        run: |
+          cmake --preset edge-arm64 -B "$HOME/.cache/airoxr-edge/build" -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build "$HOME/.cache/airoxr-edge/build" --target package all
+          tests/edge/check_package.sh "$HOME"/.cache/airoxr-edge/build/airoxr-edge_*_arm64.deb
+      - name: Build teleop_cli (host)
+        run: |
+          cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build --preset edge-host --target teleop_cli base_controller
+      - name: Build the image and run the checks in QEMU
+        run: AIROXR_PYTHON="$(command -v python)" tests/integration/edge_vm.sh --build
+      - name: ROS 2 drives the rover through the Edge guest
+        run: |
+          docker pull ros:lyrical-ros-base
+          AIROXR_PYTHON="$(command -v python)" tests/integration/ros2_teleop.sh --edge build/edge-host
+      - name: Upload the build and boot logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: edge-qemu-logs
+          path: |
+            ~/.cache/airoxr-edge-test/*.log
+          if-no-files-found: ignore
+
+  # Phase 2d: the Raspberry Pi 5 image (Ubuntu 26.04.1 raspi, real-time raspi
+  # kernel, airoxr-edge), built in a qemu-user chroot and checked. Not booted
+  # (QEMU has no Pi 5) and not uploaded (1.5 GB a run).
+  edge-raspi:
+    name: edge (Pi 5 image, built not booted)
+    runs-on: ubuntu-latest
+    env:
+      AIROXR_EDGE_DL: /home/runner/.cache/airoxr-edge/raspi-dl
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Cache Ubuntu's raspi image (pinned SHA-256)
+        uses: actions/cache@v6
+        with:
+          path: /home/runner/.cache/airoxr-edge/raspi-dl/*.img.xz
+          key: edge-raspi-${{ hashFiles('edge/image/common.sh') }}
+      - name: Install qemu-user-static, the cross-compiler and image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support \
+            g++-aarch64-linux-gnu parted e2fsprogs xz-utils
+          sudo systemctl restart systemd-binfmt || true
+          ls /proc/sys/fs/binfmt_misc/qemu-aarch64
+          python -m pip install -r requirements-dev.txt
+          scripts/get-zenohd.sh --aarch64
+      - name: Cross-build the package
+        run: |
+          cmake --preset edge-arm64 -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build --preset edge-arm64 --target package
+      - name: Build and check the Pi 5 image
+        run: |
+          mkdir -p "$AIROXR_EDGE_DL"
+          sudo AIROXR_EDGE_DL="$AIROXR_EDGE_DL" edge/image/build-raspi.sh \
+            --deb "$(ls build/edge-arm64/airoxr-edge_*_arm64.deb | tail -1)"
+
   # Phase 2b: Nano Lite on the ESP8266. The port's host tests, and both
   # firmware builds: "web" (site and public relay) and "bus" (site and the
   # AIROX-R bus with Core and zenoh-pico; decision 0006).

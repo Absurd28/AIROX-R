@@ -1,0 +1,54 @@
+#cloud-config
+# First boot of the AIROX-R Edge image build (edge/image/build-qemu.sh):
+# install the real-time kernel and airoxr-edge, write the settings, then turn
+# cloud-init off and power down. @...@ fields are filled in by the script.
+hostname: airoxr-edge
+# Everything cloud-init's modules print also goes to the serial console, so
+# the build log shows apt's progress and any error.
+output:
+  all: "| tee -a /var/log/cloud-init-output.log /dev/console"
+ssh_pwauth: false
+# Every 2 minutes until provisioning ends, print systemd's waiting jobs to
+# the console: under software emulation a slow step looks like a hang.
+bootcmd:
+  - [sh, -c, 'setsid sh -c ''while sleep 120; do echo "airoxr-diag: $(systemctl list-jobs --no-legend 2>&1 | head -6 | tr -s " " | cut -c1-70 | tr "\n" ";")" > /dev/console; done'' < /dev/null > /dev/null 2>&1 &']
+users:
+  - default
+ssh_authorized_keys: @SSH_KEYS@
+package_update: true
+packages:
+  - linux-image-realtime
+write_files:
+  - path: /root/airoxr-provision.sh
+    permissions: "0700"
+    content: |
+      #!/bin/bash
+      set -euxo pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      curl -fsS "http://10.0.2.2:@HTTP_PORT@/airoxr-edge.deb" -o /tmp/airoxr-edge.deb
+      apt-get install -y /tmp/airoxr-edge.deb
+      key="@OPERATOR_KEY@"
+      if [ -n "$key" ]; then
+          sed -i "s|^#\?AIROXR_OPERATOR_KEY=.*|AIROXR_OPERATOR_KEY=$key|" /etc/airoxr/edge.env
+      fi
+      args="@BASE_ARGS@"
+      if [ -n "$args" ]; then
+          echo "AIROXR_BASE_ARGS=$args" >> /etc/airoxr/edge.env
+      fi
+      # Boot the real-time kernel by default (Ubuntu's GRUB orders kernels by
+      # flavour). The generic kernel stays as a fallback in the GRUB menu.
+      echo 'GRUB_FLAVOUR_ORDER="realtime"' > /etc/default/grub.d/90-airoxr-realtime.cfg
+      update-grub
+      grep -q "realtime" /boot/grub/grub.cfg
+      # A template image: no cloud-init on later boots, a new machine-id on
+      # the first one.
+      touch /etc/cloud/cloud-init.disabled
+      truncate -s 0 /etc/machine-id
+      apt-get clean
+      echo "airoxr-edge: provisioned" | tee /dev/console
+runcmd:
+  - [bash, -c, "/root/airoxr-provision.sh > /var/log/airoxr-provision.log 2>&1 || { echo 'airoxr-edge: provisioning FAILED'; tail -30 /var/log/airoxr-provision.log; } | tee /dev/console"]
+power_state:
+  mode: poweroff
+  delay: now
+  timeout: 120

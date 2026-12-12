@@ -14,12 +14,18 @@
 #   7. a starved control loop trips the watchdog: the wheels stop, the base
 #      disarms, and a later command is refused
 #
-#   tests/integration/sim_drive.sh [--zephyr | --esp32s3] [host-build-dir]
+#   tests/integration/sim_drive.sh [--zephyr | --esp32s3 | --edge] [host-build-dir]
 #
 # --zephyr runs base_controller's Zephyr build (mps2/an385 in QEMU) instead
 # of the Linux build. --esp32s3 runs it on the ESP32-S3 in Espressif's QEMU,
 # linked to the router over UART1 (scripts/get-zenohd.sh --serial), with its
-# wall clock from tests/integration/bus_time.py instead of SNTP. Needs: a host build with the Zenoh transport (default
+# wall clock from tests/integration/bus_time.py instead of SNTP. --edge runs
+# the Edge image (edge/image) in QEMU's arm64 virt machine: base_controller is
+# its systemd service and the router is the guest's own zenohd, which the
+# simulator and teleop_cli reach through a forwarded port; the operator key is
+# the one the test image was built with (tests/integration/edge_vm.sh --build).
+# With AIROXR_EDGE_UP=1 the guest is already running and is left running.
+# Needs: a host build with the Zenoh transport (default
 # build/edge-host), python with requirements-sim.txt and requirements-dev.txt
 # (AIROXR_PYTHON, default python3), scripts/get-zenohd.sh, and for --zephyr
 # scripts/zephyr-setup.sh.
@@ -34,6 +40,10 @@ elif [ "${1:-}" = "--esp32s3" ]; then
     TARGET=zephyr
     airoxr_use_esp32s3
     shift
+elif [ "${1:-}" = "--edge" ]; then
+    TARGET=edge
+    AIROXR_TARGET=edge
+    shift
 fi
 BUILD="${1:-$AIROXR_REPO/build/edge-host}"
 PY="${AIROXR_PYTHON:-python3}"
@@ -46,12 +56,17 @@ if [ "$AIROXR_TARGET" = esp32s3 ]; then
     ZENOHD="$AIROXR_ZENOHD_SERIAL"
     GUEST_LOCATOR="$AIROXR_S3_LOCATOR"
 fi
+if [ "$TARGET" = edge ]; then
+    PORT="$AIROXR_EDGE_ZENOH_PORT"
+    LOCATOR="tcp/127.0.0.1:$PORT"
+fi
 LOGS="$(mktemp -d)"
 export AIROXR_ZENOH_LOCATOR="$LOCATOR"
 
 pids=()
 cleanup() {
     [ "$TARGET" = zephyr ] && airoxr_stop_base
+    [ "$TARGET" = edge ] && [ "${AIROXR_EDGE_UP:-0}" != 1 ] && airoxr_edge_stop
     for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
     wait 2>/dev/null || true
 }
@@ -60,6 +75,7 @@ trap cleanup EXIT
 say() { echo "sim_drive: $*"; }
 fail() {
     say "FAILED: $*"
+    [ "$TARGET" = edge ] && [ -n "${EDGE_INV:-}" ] && edge_log
     for f in "$LOGS"/base.log "$LOGS"/sim.log; do
         [ -f "$f" ] && { echo "--- $f"; tail -40 "$f"; }
     done
@@ -79,8 +95,14 @@ a=float(sys.argv[1].split()[2]); b=float(sys.argv[2].split()[2])
 print("%.4f" % math.degrees(math.atan2(math.sin(b-a), math.cos(b-a))))' "$1" "$2"; }
 lt() { "$PY" -c 'import sys; sys.exit(0 if abs(float(sys.argv[1])) < float(sys.argv[2]) else 1)' "$1" "$2"; }
 between() { "$PY" -c 'import sys; sys.exit(0 if float(sys.argv[2]) <= float(sys.argv[1]) <= float(sys.argv[3]) else 1)' "$1" "$2" "$3"; }
-logged() { grep -aq "log: $1" "$LOGS/base.log"; }
-count() { grep -ac "log: $1" "$LOGS/base.log" || true; }
+# --edge: base_controller's output is in the guest's journal; only this run's
+# invocation of the service counts.
+edge_log() {
+    airoxr_edge_ssh "journalctl _SYSTEMD_INVOCATION_ID=$EDGE_INV -o cat --no-pager" \
+        > "$LOGS/base.log" 2>/dev/null || true
+}
+logged() { [ "$TARGET" = edge ] && edge_log; grep -aq "log: $1" "$LOGS/base.log"; }
+count() { [ "$TARGET" = edge ] && edge_log; grep -ac "log: $1" "$LOGS/base.log" || true; }
 teleop() { "$TELEOP" "$@" >> "$LOGS/teleop.log" 2>&1; }
 
 say "building base_controller and teleop_cli in $BUILD"
@@ -88,13 +110,22 @@ say "building base_controller and teleop_cli in $BUILD"
     > "$LOGS/build.log" 2>&1 || { cat "$LOGS/build.log"; exit 1; }
 TELEOP="$BUILD/apps/teleop_cli/teleop_cli"
 
-say "making an operator key"
-"$PY" "$AIROXR_REPO/scripts/airoxr-token.py" keygen --out "$LOGS/operator.key" > "$LOGS/operator.pub"
-OPERATOR_KEY="$(cat "$LOGS/operator.pub")"
+if [ "$TARGET" = edge ]; then
+    say "using the Edge test image's operator key"
+    cp "$AIROXR_EDGE_TEST/operator.key" "$LOGS/operator.key"
+else
+    say "making an operator key"
+    "$PY" "$AIROXR_REPO/scripts/airoxr-token.py" keygen --out "$LOGS/operator.key" > "$LOGS/operator.pub"
+fi
+OPERATOR_KEY="$(cat "$LOGS/operator.pub" 2>/dev/null || true)"
 token() {
     "$PY" "$AIROXR_REPO/scripts/airoxr-token.py" sign --key "$LOGS/operator.key" --key-id 1 \
         --action base/arm --target base --ttl 60
 }
+if [ "$TARGET" = edge ] && [ "${AIROXR_EDGE_UP:-0}" != 1 ]; then
+    say "booting the Edge image in QEMU (arm64)"
+    airoxr_edge_boot "$AIROXR_EDGE_IMAGE" "$LOGS" || fail "the Edge guest did not boot"
+fi
 
 if [ "$TARGET" = zephyr ]; then
     say "building base_controller for $AIROXR_PING_BOARD"
@@ -106,10 +137,14 @@ if [ "$AIROXR_TARGET" = esp32s3 ]; then
     SERIAL_LISTEN=(--listen "serial/$AIROXR_S3_PTY#baudrate=$AIROXR_S3_BAUD")
 fi
 
-say "starting zenohd on $LOCATOR ${SERIAL_LISTEN[*]}"
-"$ZENOHD" --listen "$LOCATOR" "${SERIAL_LISTEN[@]}" --no-multicast-scouting \
-    --cfg 'scouting/gossip/enabled:false' > "$LOGS/zenohd.log" 2>&1 &
-pids+=($!)
+if [ "$TARGET" = edge ]; then
+    say "using the Edge guest's zenohd through $LOCATOR"
+else
+    say "starting zenohd on $LOCATOR ${SERIAL_LISTEN[*]}"
+    "$ZENOHD" --listen "$LOCATOR" "${SERIAL_LISTEN[@]}" --no-multicast-scouting \
+        --cfg 'scouting/gossip/enabled:false' > "$LOGS/zenohd.log" 2>&1 &
+    pids+=($!)
+fi
 airoxr_wait_port "$PORT" || fail "zenohd did not start"
 
 say "starting the simulator"
@@ -125,12 +160,19 @@ if [ "$AIROXR_TARGET" = esp32s3 ]; then
     airoxr_s3_continue
 elif [ "$TARGET" = zephyr ]; then
     airoxr_run_base "$LOGS/base.log" "$PY"
+elif [ "$TARGET" = edge ]; then
+    # The service waits for the simulator's sensors at start; restart it now
+    # that they are publishing.
+    airoxr_edge_ssh sudo systemctl restart airoxr-base-controller || fail "cannot restart the service"
+    EDGE_INV="$(airoxr_edge_ssh systemctl show -p InvocationID --value airoxr-base-controller)"
+    [ -n "$EDGE_INV" ] || fail "no invocation id for the service"
 else
     AIROXR_OPERATOR_KEY="$OPERATOR_KEY" "$BUILD/apps/base_controller/linux/base_controller" \
         --fault-injection > "$LOGS/base.log" 2>&1 &
     pids+=($!)
 fi
 for _ in $(seq 600); do
+    [ "$TARGET" = edge ] && { edge_log; sleep 0.9; }
     grep -aq "base_controller: ready" "$LOGS/base.log" && break
     grep -aq "base_controller: refused\|cannot" "$LOGS/base.log" && fail "base_controller did not start"
     sleep 0.1
@@ -213,4 +255,6 @@ lt "$d" 0.01 || fail "moved $d m after the trip without re-arming"
 [ "$(count "deny base/drive base not-armed")" -gt "$before" ] || fail "no refusal after the trip"
 say "   tripped, stopped and disarmed; a later command was refused"
 
-if [ "$AIROXR_TARGET" = esp32s3 ]; then say "passed (zephyr, esp32s3)"; else say "passed ($TARGET)"; fi
+if [ "$AIROXR_TARGET" = esp32s3 ]; then say "passed (zephyr, esp32s3)"
+elif [ "$TARGET" = edge ]; then say "passed (edge, arm64 QEMU)"
+else say "passed ($TARGET)"; fi
