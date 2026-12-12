@@ -1,2 +1,3 @@
 /etc/airoxr/edge.env
 /etc/airoxr/zenohd.json5
+/etc/airoxr/places.toml

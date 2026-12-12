@@ -1,0 +1,20 @@
+# Named places, in the odometry frame ("odom"): metres forward (x) and to the
+# left (y) of where the base was when base_controller started, facing +x.
+# AIRA-R reads this file to turn "the charger" into a goal for the navigator;
+# a name that is not here does not exist, and AIRA-R asks rather than guess.
+# The simulated world (sim/models/rover.xml) has a pad at each place.
+
+[places.start]
+x = 0.0
+y = 0.0
+note = "where the base started"
+
+[places.charger]
+x = 2.0
+y = 1.0
+note = "the charging pad"
+
+[places.workbench]
+x = 1.0
+y = -1.5
+note = "the workbench"

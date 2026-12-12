@@ -8,6 +8,13 @@
 //   teleop_cli drive V W SECONDS      send /cmd_vel (V m/s, W rad/s) at 10 Hz for SECONDS
 //   teleop_cli fault TEXT             send TEXT on /base/fault (e.g. stall_ms=300)
 //
+// and for apps/navigator (each waits up to 120 s for the goal to finish and
+// exits 0 only if it arrived):
+//   teleop_cli goto X Y [SPEED [LABEL]]   drive to (X, Y) m in the odometry frame
+//   teleop_cli move D [SPEED]             drive D m straight (negative: backwards)
+//   teleop_cli turn DEG [RATE]            turn DEG degrees in place (positive: left)
+//   teleop_cli cancel                     stop the goal in progress
+//
 // and for apps/nano_node (Nano Lite):
 //   teleop_cli nano-arm TOKEN_HEX     arm (--action nano/arm --target nano)
 //   teleop_cli nano-disarm
@@ -23,6 +30,8 @@
 #include "airoxr/node.hpp"
 #include "airoxr/zenoh_transport.hpp"
 #include "airoxr_msgs/msg/arm_request.hpp"
+#include "airoxr_msgs/msg/nav_goal.hpp"
+#include "airoxr_msgs/msg/nav_status.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "std_msgs/msg/bool.hpp"
 #include "std_msgs/msg/string.hpp"
@@ -34,6 +43,8 @@ airoxr::ZenohTransport g_transport;
 int usage() {
     std::fprintf(stderr,
                  "usage: teleop_cli arm TOKEN_HEX | disarm | drive V W SECONDS | fault TEXT\n"
+                 "       teleop_cli goto X Y [SPEED [LABEL]] | move D [SPEED] | turn DEG [RATE]"
+                 " | cancel\n"
                  "       teleop_cli nano-arm TOKEN_HEX | nano-disarm | led on|off\n");
     return 2;
 }
@@ -69,6 +80,76 @@ bool send(airoxr::Node& node, const char* topic, const T& msg) {
     return ok;
 }
 
+using airoxr_msgs::msg::NavGoal;
+using airoxr_msgs::msg::NavStatus;
+
+struct NavWait {
+    std::array<char, 33> id{};
+    NavStatus last{};
+    bool done = false;
+};
+
+void on_nav_status(const NavStatus& s, void* ctx) noexcept {
+    auto* w = static_cast<NavWait*>(ctx);
+    const std::size_t n = std::strlen(w->id.data());
+    if (w->done || s.id.size() != n || std::memcmp(s.id.data(), w->id.data(), n) != 0) {
+        return;
+    }
+    w->last = s;
+    w->done = s.state != NavStatus::DRIVING;
+}
+
+/// goto, move, turn: send a goal, wait for it to finish. 0 if it arrived.
+int nav_goal(airoxr::Node& node, int argc, char** argv) {
+    constexpr double kPi = 3.14159265358979323846;
+    const char* cmd = argv[1];
+    NavGoal g{};
+    g.origin = 1;  // ActionRecord::ORIGIN_OPERATOR
+    if (std::strcmp(cmd, "goto") == 0 && argc >= 4 && argc <= 6) {
+        g.kind = NavGoal::GOTO;
+        g.x = std::strtod(argv[2], nullptr);
+        g.y = std::strtod(argv[3], nullptr);
+        g.speed = argc >= 5 ? std::strtod(argv[4], nullptr) : 0.0;
+        if (argc == 6 && !airoxr::msg_set(g.label, argv[5])) {
+            return usage();
+        }
+    } else if (std::strcmp(cmd, "move") == 0 && (argc == 3 || argc == 4)) {
+        g.kind = NavGoal::MOVE;
+        g.distance = std::strtod(argv[2], nullptr);
+        g.speed = argc == 4 ? std::strtod(argv[3], nullptr) : 0.0;
+    } else if (std::strcmp(cmd, "turn") == 0 && (argc == 3 || argc == 4)) {
+        g.kind = NavGoal::TURN;
+        g.angle = std::strtod(argv[2], nullptr) * kPi / 180.0;
+        g.speed = argc == 4 ? std::strtod(argv[3], nullptr) : 0.0;
+    } else {
+        return usage();
+    }
+    static NavWait wait;
+    (void)std::snprintf(wait.id.data(), wait.id.size(), "cli-%lld",  // NOLINT
+                        static_cast<long long>(airoxr::pal::monotonic_ns() % 1000000007));
+    if (!airoxr::msg_set(g.id, wait.id.data()) ||
+        !node.subscribe<NavStatus>("/nav/status", &on_nav_status, &wait) ||
+        !send(node, "/nav/goal", g)) {
+        std::fprintf(stderr, "teleop_cli: %s failed to send\n", cmd);
+        return 1;
+    }
+    for (int i = 0; i < 1200 && !wait.done; ++i) {
+        airoxr::pal::sleep_ns(100'000'000);
+    }
+    static constexpr std::array<const char*, 5> kNames = {"idle", "driving", "arrived", "failed",
+                                                          "cancelled"};
+    const NavStatus& s = wait.last;
+    if (!wait.done) {
+        std::printf("teleop_cli: %s %s: no result within 120 s\n", cmd, wait.id.data());
+        return 1;
+    }
+    std::printf("teleop_cli: %s %s: %s, %.3f left%s%.*s\n", cmd, wait.id.data(),
+                s.state < kNames.size() ? kNames.at(s.state) : "?", s.remaining,
+                s.reason.size() != 0 ? ", " : "", static_cast<int>(s.reason.size()),
+                s.reason.data());
+    return s.state == NavStatus::ARRIVED ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -84,6 +165,12 @@ int main(int argc, char** argv) {
     airoxr::Node node("teleop_cli", g_transport, nullptr, nullptr);
     const char* cmd = argv[1];
     bool ok = false;
+    if (std::strcmp(cmd, "goto") == 0 || std::strcmp(cmd, "move") == 0 ||
+        std::strcmp(cmd, "turn") == 0) {
+        const int rc = nav_goal(node, argc, argv);
+        g_transport.close();
+        return rc;
+    }
 
     const bool nano = std::strncmp(cmd, "nano-", 5) == 0;
     if (nano) {
@@ -113,6 +200,9 @@ int main(int argc, char** argv) {
     } else if (nano) {
         g_transport.close();
         return usage();
+    } else if (std::strcmp(cmd, "cancel") == 0 && argc == 2) {
+        std_msgs::msg::String msg{};
+        ok = airoxr::msg_set(msg.data, "teleop_cli") && send(node, "/nav/cancel", msg);
     } else if (std::strcmp(cmd, "fault") == 0 && argc == 3) {
         std_msgs::msg::String msg{};
         ok = airoxr::msg_set(msg.data, argv[2]) && send(node, "/base/fault", msg);

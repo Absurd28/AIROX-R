@@ -36,6 +36,11 @@ target_sources(test_base_controller PRIVATE "${PROJECT_SOURCE_DIR}/apps/base_con
 target_include_directories(test_base_controller PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
 add_test(NAME test_base_controller COMMAND test_base_controller)
 
+# apps/navigator's control logic, with a fake base and a fake clock.
+airoxr_test_target(test_navigator)
+target_sources(test_navigator PRIVATE "${PROJECT_SOURCE_DIR}/apps/navigator/src/navigator.cpp")
+add_test(NAME test_navigator COMMAND test_navigator)
+
 # apps/nano_node (Nano Lite's node) with a fake LED.
 airoxr_test_target(test_nano_node)
 target_sources(test_nano_node PRIVATE "${PROJECT_SOURCE_DIR}/apps/nano_node/src/nano_node.cpp"

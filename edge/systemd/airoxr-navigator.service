@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# The navigator (apps/navigator): drives the base to goals from wheel odometry,
+# with every goal decided and logged by the permission broker. It runs as the
+# airoxr user, not root, with real-time scheduling below the base controller's.
+# Its settings are in /etc/airoxr/edge.env.
+[Unit]
+Description=AIROX-R navigator
+Documentation=https://github.com/Absurd28/AIROX-R
+After=airoxr-zenohd.service airoxr-base-controller.service
+Wants=airoxr-zenohd.service
+
+[Service]
+Type=simple
+User=airoxr
+Group=airoxr
+EnvironmentFile=/etc/airoxr/edge.env
+ExecStart=/usr/lib/airoxr/navigator
+Restart=on-failure
+RestartSec=2
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=40
+StateDirectory=airoxr
+StateDirectoryMode=0750
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

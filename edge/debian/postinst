@@ -6,10 +6,12 @@ if [ "$1" = "configure" ]; then
     # The key in edge.env is the operator's: only root and airoxr read it.
     chown root:airoxr /etc/airoxr/edge.env
     chmod 0640 /etc/airoxr/edge.env
-    systemctl enable airoxr-zenohd.service airoxr-base-controller.service >/dev/null 2>&1 || true
+    systemctl enable airoxr-zenohd.service airoxr-base-controller.service \
+        airoxr-navigator.service >/dev/null 2>&1 || true
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload
-        systemctl restart airoxr-zenohd.service airoxr-base-controller.service || true
+        systemctl restart airoxr-zenohd.service airoxr-base-controller.service \
+            airoxr-navigator.service || true
     fi
 fi
 exit 0

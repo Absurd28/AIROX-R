@@ -367,6 +367,8 @@ jobs:
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh build/edge-host
       - name: Simulated drive (Zephyr base_controller in QEMU)
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh --zephyr build/edge-host
+      - name: The navigator drives to named places (Linux)
+        run: AIROXR_PYTHON="$(command -v python)" tests/integration/nav_drive.sh build/edge-host
       - name: Nano Lite's node on the bus (nano-coop build, no threads)
         run: |
           cmake --preset nano-coop-host -DPython3_EXECUTABLE="$(command -v python)"

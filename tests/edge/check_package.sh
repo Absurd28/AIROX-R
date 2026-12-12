@@ -42,11 +42,15 @@ for f in postinst prerm postrm conffiles; do
 done
 check "edge.env is a conffile" grep -qx "/etc/airoxr/edge.env" "$WORK/control/conffiles"
 check "zenohd.json5 is a conffile" grep -qx "/etc/airoxr/zenohd.json5" "$WORK/control/conffiles"
+check "places.toml is a conffile" grep -qx "/etc/airoxr/places.toml" "$WORK/control/conffiles"
 
-for f in usr/lib/airoxr/base_controller usr/lib/airoxr/zenohd usr/bin/airoxr-teleop \
-         usr/bin/airoxr-update usr/bin/airoxr-log usr/lib/systemd/system/airoxr-zenohd.service \
-         usr/lib/systemd/system/airoxr-base-controller.service usr/lib/sysusers.d/airoxr.conf \
-         etc/airoxr/edge.env etc/airoxr/zenohd.json5 usr/share/doc/airoxr-edge/LICENSE; do
+for f in usr/lib/airoxr/base_controller usr/lib/airoxr/navigator usr/lib/airoxr/zenohd \
+         usr/bin/airoxr-teleop usr/bin/airoxr-update usr/bin/airoxr-log \
+         usr/lib/systemd/system/airoxr-zenohd.service \
+         usr/lib/systemd/system/airoxr-base-controller.service \
+         usr/lib/systemd/system/airoxr-navigator.service usr/lib/sysusers.d/airoxr.conf \
+         etc/airoxr/edge.env etc/airoxr/zenohd.json5 etc/airoxr/places.toml \
+         usr/share/doc/airoxr-edge/LICENSE; do
     check "has /$f" test -f "$WORK/root/$f"
 done
 check "the package ships no operator key" \
@@ -57,8 +61,8 @@ is_aarch64() {  # ELF, 64-bit, e_machine 183 (EM_AARCH64)
 h = open(sys.argv[1], "rb").read(20)
 sys.exit(0 if h[:4] == b"\x7fELF" and h[4] == 2 and int.from_bytes(h[18:20], "little") == 183 else 1)' "$1"
 }
-for f in usr/lib/airoxr/base_controller usr/lib/airoxr/zenohd usr/bin/airoxr-teleop \
-         usr/bin/airoxr-update usr/bin/airoxr-log; do
+for f in usr/lib/airoxr/base_controller usr/lib/airoxr/navigator usr/lib/airoxr/zenohd \
+         usr/bin/airoxr-teleop usr/bin/airoxr-update usr/bin/airoxr-log; do
     check "/$f is aarch64" is_aarch64 "$WORK/root/$f"
 done
 
@@ -68,7 +72,7 @@ modes_ok() {
     while IFS= read -r -d '' f; do
         m="$(mode_of "$f")"
         case "${f#"$WORK/root"}" in
-            /usr/lib/airoxr/base_controller|/usr/lib/airoxr/zenohd|/usr/bin/*) want=755 ;;
+            /usr/lib/airoxr/base_controller|/usr/lib/airoxr/navigator|/usr/lib/airoxr/zenohd|/usr/bin/*) want=755 ;;
             *) if [ -d "$f" ]; then want=755; else want=644; fi ;;
         esac
         if [ "$m" != "$want" ]; then
@@ -92,7 +96,8 @@ if command -v systemd-analyze >/dev/null 2>&1; then
     # --root, and needs the system's own targets there too.
     cp -an /usr/lib/systemd/system/. "$WORK/root/usr/lib/systemd/system/"
     check "systemd-analyze verify accepts the units" \
-        systemd-analyze verify --root="$WORK/root" airoxr-zenohd.service airoxr-base-controller.service
+        systemd-analyze verify --root="$WORK/root" airoxr-zenohd.service airoxr-base-controller.service \
+            airoxr-navigator.service
 else
     echo "check_package: skip systemd-analyze (not installed)"
 fi
