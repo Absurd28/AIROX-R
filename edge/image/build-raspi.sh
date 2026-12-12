@@ -105,9 +105,27 @@ chroot "$MNT" /usr/bin/env DEBIAN_FRONTEND=noninteractive bash -euxc '
     std="$(dpkg-query -W -f="\${Package}\n" "linux-image-*-raspi" "linux-modules-*-raspi" 2>/dev/null || true)"
     apt-get purge -y -q linux-image-raspi linux-raspi $std || true
     apt-get autoremove -y -q
+    # flash-kernel (from piboot-try) puts the kernel on the boot partition, in
+    # new/. It skips itself in a chroot unless forced and on a host booted
+    # with EFI, and takes the board from the device tree, which a chroot does
+    # not have.
+    FK_FORCE=yes FK_IGNORE_EFI=yes FK_MACHINE="Raspberry Pi 5 Model B Rev 1.0" flash-kernel
     apt-get clean
     rm -f /tmp/airoxr-edge.deb
 ' > "$EDGE_DL/raspi-chroot.log" 2>&1 || { tail -40 "$EDGE_DL/raspi-chroot.log"; die "installing in the chroot"; }
+
+# On a running Pi, new/ is tried once at the next boot and then becomes
+# current/ (piboot-try-validate). This image has never booted, so do what that
+# promotion does now: new/ becomes current/ with state "good". The old kernel
+# is dropped, not kept as a fallback: its modules were purged.
+FW="$MNT/boot/firmware"
+[ -f "$FW/new/vmlinuz" ] || { tail -40 "$EDGE_DL/raspi-chroot.log"; die "flash-kernel wrote no new/vmlinuz"; }
+rm -rf "$FW/old"
+mv "$FW/current" "$FW/old"
+mv "$FW/new" "$FW/current"
+echo good > "$FW/current/state"
+rm -rf "$FW/old"
+say "boot partition: current/ is the real-time kernel ($(cat "$FW/current/state"))"
 
 say "adding the first-boot operator key service"
 install -m 0755 /dev/stdin "$MNT/usr/lib/airoxr/airoxr-operator-key" <<'SCRIPT'
