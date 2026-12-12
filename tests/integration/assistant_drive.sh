@@ -87,7 +87,8 @@ refresh() {
 fail() {
     say "FAILED: $*"
     [ "$TARGET" = edge ] && [ -n "${NAV_INV:-}" ] && refresh
-    for f in "$LOGS"/aira-*.out "$LOGS"/confirm-*.log "$LOGS"/nav.log "$LOGS"/base.log; do
+    for f in "$LOGS"/aira-*.out "$LOGS"/confirm-*.log "$LOGS"/goals.log "$LOGS"/nav.log \
+        "$LOGS"/base.log; do
         [ -f "$f" ] && { echo "--- $f"; tail -25 "$f"; }
     done
     exit 1
@@ -182,6 +183,9 @@ for _ in $(seq 600); do
 done
 grep -aq "base_controller: ready" "$LOGS/base.log" || fail "base_controller is not ready"
 grep -aq "navigator: ready" "$LOGS/nav.log" || fail "the navigator is not ready"
+# Every goal and status change the router sees, to tell a lost goal from a silent navigator.
+"$PY" "$AIROXR_REPO/tests/integration/goal_watch.py" --connect "$LOCATOR" > "$LOGS/goals.log" 2>&1 &
+pids+=($!)
 sleep 1
 read -r cx cy < <(place charger)
 

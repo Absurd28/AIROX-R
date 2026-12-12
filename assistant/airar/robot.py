@@ -27,6 +27,11 @@ GOTO, MOVE, TURN = 0, 1, 2  # NavGoal kinds
 NAV_STATES = {0: "idle", 1: "driving", 2: "arrived", 3: "failed", 4: "cancelled"}
 TERMINAL = {"arrived", "failed", "cancelled"}
 
+# How long to wait for the navigator's first answer to a goal, resending the goal (same id; the
+# navigator decides each id once) every RESEND_S in case one message was lost on the way.
+ANSWER_S = 10.0
+RESEND_S = 1.0
+
 # How old a reading may be before it counts as missing (seconds).
 STALE_S = {"/odom": 1.0, "/base/state": 3.0, "/imu": 1.0, "/joint_states": 1.0, "/nav/status": 3.0}
 
@@ -157,8 +162,12 @@ class Robot:
         goal = self.bus.make("airoxr_msgs/msg/NavGoal", id=gid, kind=kind, x=float(x), y=float(y),
                              distance=float(distance), angle=float(angle), speed=float(speed),
                              origin=ORIGIN_ASSISTANT, label=label[:32])
-        self.bus.publish("/nav/goal", "airoxr_msgs/msg/NavGoal", goal)
-        first = self.bus.wait_for("/nav/status", lambda m: m.id == gid, 3.0, sleep=self.sleep)
+        first = None
+        for _ in range(int(ANSWER_S / RESEND_S)):
+            self.bus.publish("/nav/goal", "airoxr_msgs/msg/NavGoal", goal)
+            first = self.bus.wait_for("/nav/status", lambda m: m.id == gid, RESEND_S, sleep=self.sleep)
+            if first is not None:
+                break
         if first is None:
             raise RobotError("the navigator did not answer (is airoxr-navigator running?)")
         clock = self.bus.clock

@@ -130,6 +130,16 @@ bool Navigator::goal_inside_locked(const NavGoal& msg, double speed, double turn
 }
 
 void Navigator::handle_goal(const NavGoal& msg) noexcept {
+    {
+        // A sender that heard no answer sends the same goal again. The goal with this id was
+        // already decided (and may be running or finished): answer with its status, never start
+        // it twice.
+        const pal::LockGuard lock(mutex_);
+        if (!msg.id.empty() && msg.id == goal_.id) {
+            status_pending_ = true;
+            return;
+        }
+    }
     const std::int64_t now = config_.clock();
     ActionRequest req;
     req.action = "nav/goal";

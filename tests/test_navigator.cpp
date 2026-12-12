@@ -152,9 +152,12 @@ struct Rig {
         nav.tick();  // sends the final stop and status
     }
 
-    void send(std::uint8_t kind, double a, double b, double speed, const char* label = "") {
+    void send(std::uint8_t kind, double a, double b, double speed, const char* label = "",
+              const char* id = nullptr) {
         NavGoal g{};
-        CHECK(msg_set(g.id, "g1"));
+        std::array<char, 16> fresh{};
+        (void)std::snprintf(fresh.data(), fresh.size(), "g%d", ++goals_sent);  // NOLINT
+        CHECK(msg_set(g.id, id != nullptr ? id : fresh.data()));
         CHECK(msg_set(g.label, label));
         g.kind = kind;
         g.origin = ActionRecord::ORIGIN_ASSISTANT;
@@ -168,6 +171,15 @@ struct Rig {
             g.angle = a;
         }
         CHECK(goal_pub->publish(g).has_value());
+    }
+
+    int goals_sent = 0;
+    [[nodiscard]] std::size_t count(const char* action) const {
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < log.size(); ++i) {
+            n += text_is(log.at(i).action, action) ? 1U : 0U;
+        }
+        return n;
     }
 
     [[nodiscard]] bool logged(const char* action, const char* reason) const {
@@ -271,6 +283,29 @@ void test_refused_goals() {
     }
 }
 
+void test_repeated_goal_is_answered_not_restarted() {
+    Rig rig;
+    rig.send(NavGoal::MOVE, 0.5, 0.0, 0.0, "", "same");
+    for (int i = 0; i < 10; ++i) {
+        rig.period();
+    }
+    const double x = rig.base.x;
+    rig.send(NavGoal::MOVE, 0.5, 0.0, 0.0, "", "same");  // the sender heard nothing: sends again
+    rig.period();
+    CHECK(rig.count("nav/goal") == 1);  // decided once
+    CHECK(rig.nav.snapshot().state == NavStatus::DRIVING);
+    CHECK(text_is(rig.base.status.id, "same"));
+    rig.run(10.0);
+    CHECK(rig.nav.snapshot().state == NavStatus::ARRIVED);
+    CHECK(std::fabs(rig.base.x - 0.5) <= 0.05);  // 0.5 m from the start, not from where it was
+    CHECK(x > 0.0);
+    rig.send(NavGoal::MOVE, 0.5, 0.0, 0.0, "", "same");  // arrives late, after the goal finished
+    rig.period();
+    CHECK(rig.nav.snapshot().state == NavStatus::ARRIVED);
+    CHECK(rig.count("nav/goal") == 1);
+    CHECK(std::fabs(rig.base.x - 0.5) <= 0.05);
+}
+
 void test_running_goal_stops() {
     {
         Rig rig;
@@ -357,6 +392,7 @@ AIROXR_TEST_MAIN(navigator) {
     test_goto_behind_turns_first();
     test_move_backwards_and_turn();
     test_refused_goals();
+    test_repeated_goal_is_answered_not_restarted();
     test_running_goal_stops();
     test_timeout();
     return airoxr::test::finish("test_navigator");

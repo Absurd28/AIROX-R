@@ -105,6 +105,13 @@ class FakeRover:
 
     # ---- what it answers ----
     def on_goal(self, g) -> None:
+        if getattr(self, "drop_goals", 0) > 0:  # this copy was lost on the way
+            self.drop_goals -= 1
+            return
+        if self.goals and self.goals[-1].id == g.id:  # a resend: decided once, as the navigator does
+            if self.nav_on:
+                self.publish_all()
+            return
         self.goals.append(g)
         if not self.nav_on:
             return

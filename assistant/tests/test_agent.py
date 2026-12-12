@@ -119,6 +119,14 @@ def test_a_qualified_place_is_asked_about_not_driven_to(rig):
     assert "second charger" in run.text
 
 
+def test_a_lost_goal_is_sent_again(rig):
+    r = rig([call("go_to", place="charger"), reply("At the charger.")], armed=True)
+    r.rover.drop_goals = 2          # the first two copies never arrive
+    run = r.run("drive to the charger")
+    assert len(r.rover.goals) == 1 and r.rover.goals[0].label == "charger"
+    assert "Verified" in run.text
+
+
 def test_samples_differing_only_in_speed_drive_at_the_slowest(rig):
     r = rig([call("go_to", place="charger", speed_m_s=0.1), reply("At the charger, boss.")],
             samples=[call("go_to", place="charger"), reply("I'm not sure the charger exists.")], armed=True)
