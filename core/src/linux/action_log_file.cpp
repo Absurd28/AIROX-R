@@ -340,8 +340,11 @@ Result<std::uint64_t, LogError> FileActionSink::append(const ActionRecord& recor
         return make_error(LogError::kWriteFailed);
     }
     if (!write_full(fd_, frame.data(), total) || ::fdatasync(fd_) != 0) {
-        // Take back a partial frame, so the file stays a valid log.
-        (void)::ftruncate(fd_, static_cast<off_t>(size_));
+        // Take back a partial frame, so the file stays a valid log. If that
+        // fails too, the next open() finds a torn frame and cuts it off.
+        if (::ftruncate(fd_, static_cast<off_t>(size_)) != 0) {
+            return make_error(LogError::kWriteFailed);
+        }
         return make_error(LogError::kWriteFailed);
     }
     size_ += total;
