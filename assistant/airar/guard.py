@@ -94,6 +94,46 @@ def missing_entities(tool, args: dict) -> list[tuple[str, str, list[str]]]:
     return [(kind, value, known) for kind, value, ok, known in triples if not ok]
 
 
+# Words that may stand right before a name the user gave without changing what it names ("drive
+# to the charger", "head back to your charger"). Anything else ("the second charger", "the kitchen
+# charger") may name something that does not exist, so AIRA-R asks instead of using the nearest
+# known name. A number after the name ("charger 2") is treated the same way.
+LEAD_OK = frozenset("""the my our your its a an to at by near toward towards back over up down into
+    onto from this that go drive head move get return reach navigate come park please now then and
+    slowly straight""".split())
+TRAIL_NUMBER = re.compile(r"\s*(?:#\s*)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b",
+                          re.I)
+
+
+def qualified_entity(text: str, tool, args: dict) -> tuple[str, str, str] | None:
+    """(kind, known name, the user's words) when the user's words qualify a name the call uses."""
+    if tool.entities is None:
+        return None
+    try:
+        triples = tool.entities(args)
+    except Exception:
+        return None
+    low = text.lower()
+    for kind, value, ok, _ in triples:
+        if not ok:
+            continue
+        for m in re.finditer(rf"\b{re.escape(value.lower())}\b", low):
+            before = re.findall(r"[a-z0-9']+", low[:m.start()])
+            lead = before[-1] if before else ""
+            trail = TRAIL_NUMBER.match(low, m.end())
+            if (lead and lead not in LEAD_OK) or trail:
+                start = low.rfind(lead, 0, m.start()) if lead and lead not in LEAD_OK else m.start()
+                end = trail.end() if trail else m.end()
+                return kind, value, text[start:end]
+    return None
+
+
+def qualified_question(found: tuple[str, str, str]) -> str:
+    kind, value, words = found
+    return (f"You said {words!r}, and the only {kind} I know by that name is {value!r}. "
+            f"Is that the one you mean?")
+
+
 def entity_question(missing: list[tuple[str, str, list[str]]]) -> str:
     kind, value, known = missing[0]
     q = f"I couldn't find a {kind} called {value!r}."
@@ -107,9 +147,18 @@ def entity_question(missing: list[tuple[str, str, list[str]]]) -> str:
 
 # ---------------- layer 5 ----------------
 
-def normalise_call(call: dict) -> str:
+# Arguments samples may disagree on: the slowest wins. Everything else (the tool, the place, the
+# distance, the angle) must match. A missing speed means the navigator's default,
+# apps/navigator's Config::default_speed (keep the two the same).
+SPEED_ARG = "speed_m_s"
+DEFAULT_SPEED_M_S = 0.3
+
+
+def normalise_call(call: dict, ignore: frozenset[str] = frozenset()) -> str:
     args = {}
     for k, v in sorted((call.get("args") or {}).items()):
+        if k in ignore:
+            continue
         if isinstance(v, str):
             v = " ".join(v.lower().split())
         elif isinstance(v, float):
@@ -118,13 +167,30 @@ def normalise_call(call: dict) -> str:
     return json.dumps({"tool": call.get("tool"), "args": args}, sort_keys=True)
 
 
+def _speed(call: dict) -> float | None:
+    v = (call.get("args") or {}).get(SPEED_ARG)
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
 def agree(samples: list[dict], need: int = 2) -> dict | None:
-    """The call proposed by at least `need` samples, else None."""
+    """The call proposed by at least `need` samples, else None.
+
+    Samples agree when the tool and every argument but the speed match. If their speeds differ,
+    the slowest is used, a missing speed counting as the navigator's default."""
     counts: dict[str, list[dict]] = {}
     for s in samples:
-        counts.setdefault(normalise_call(s), []).append(s)
+        counts.setdefault(normalise_call(s, frozenset({SPEED_ARG})), []).append(s)
     best = max(counts.values(), key=len)
-    return best[0] if len(best) >= need else None
+    if len(best) < need:
+        return None
+    speeds = [_speed(s) for s in best]
+    if len(set(speeds)) == 1:
+        return best[0]
+    slowest = min(DEFAULT_SPEED_M_S if v is None else v for v in speeds)
+    args = {k: v for k, v in (best[0].get("args") or {}).items() if k != SPEED_ARG}
+    if not (slowest == DEFAULT_SPEED_M_S and None in speeds):
+        args[SPEED_ARG] = slowest
+    return {**best[0], "args": args}
 
 
 # ---------------- layer 7 ----------------

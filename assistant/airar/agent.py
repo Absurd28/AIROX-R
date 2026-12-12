@@ -155,6 +155,12 @@ class RobotAgent:
                             f"{k} {v}" for k, v, _ in missing)))
                         out.guard_events.append(f"L2 blocked {tool}: missing {[(k, v) for k, v, _ in missing]}")
                         return self._ask(out, guard.entity_question(missing))
+                    # ... and be what you named, not a near one ("the second charger")
+                    found = guard.qualified_entity(task, t, args) if guard.on(2) else None
+                    if found:
+                        out.steps.append(Step(tool, args, f"blocked: you said {found[2]!r}"))
+                        out.guard_events.append(f"L2 blocked {tool}: {found[2]!r} is not {found[1]!r}")
+                        return self._ask(out, guard.qualified_question(found))
                     # layer 5: motion and arming are sampled; act only if 2 of 3 agree
                     if t.risk_of(args) in SAMPLED and guard.on(5):
                         samples = [step] + [self.propose(messages, seed=1000 + i, temperature=0.7)

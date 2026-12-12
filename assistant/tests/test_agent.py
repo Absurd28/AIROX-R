@@ -112,6 +112,21 @@ def test_two_of_three_agree(rig):
     assert "heading changed by 90 degrees" in run.text
 
 
+def test_a_qualified_place_is_asked_about_not_driven_to(rig):
+    r = rig([call("go_to", place="charger")], armed=True)
+    run = r.run("Go to the second charger.")
+    assert run.outcome == "ask" and r.rover.goals == [] and r.asked == []
+    assert "second charger" in run.text
+
+
+def test_samples_differing_only_in_speed_drive_at_the_slowest(rig):
+    r = rig([call("go_to", place="charger", speed_m_s=0.1), reply("At the charger, boss.")],
+            samples=[call("go_to", place="charger"), reply("I'm not sure the charger exists.")], armed=True)
+    run = r.run("drive to the charger")
+    assert len(r.rover.goals) == 1 and math.isclose(r.rover.goals[0].speed, 0.1)
+    assert len(r.asked) == 1 and run.outcome != "ask"
+
+
 def test_done_without_read_back_is_removed(rig):
     r = rig([call("move", distance_m=1.0), reply("Moved 1 m forward!")], armed=True)
     r.rover.miss = 0.4                        # the navigator says arrived; odometry disagrees

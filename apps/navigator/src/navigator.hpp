@@ -42,7 +42,7 @@ namespace airoxr::nav {
 using MonotonicNs = std::int64_t (*)() noexcept;
 
 struct Config {
-    double default_speed = 0.3;        ///< m/s when a goal gives none
+    double default_speed = 0.3;        ///< m/s when a goal gives none (AIRA-R's guard assumes 0.3)
     double default_turn = 0.8;         ///< rad/s when a goal gives none
     double min_speed = 0.05;           ///< m/s: slowest useful drive speed
     double min_turn = 0.25;            ///< rad/s: slowest useful turn rate
