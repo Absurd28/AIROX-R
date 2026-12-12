@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# The robot's Zenoh router (zenohd 1.10.2). Core's nodes on this computer, the
+# Nano boards on its links, and ROS 2 nodes (rmw_zenoh) all connect to it.
+[Unit]
+Description=AIROX-R Zenoh router
+Documentation=https://github.com/Absurd28/AIROX-R
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=airoxr
+Group=airoxr
+ExecStart=/usr/lib/airoxr/zenohd -c /etc/airoxr/zenohd.json5
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

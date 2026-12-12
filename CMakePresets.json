@@ -44,6 +44,19 @@
       "cacheVariables": { "AIROXR_DEFCONFIG": "${sourceDir}/configs/space_defconfig" }
     },
     {
+      "name": "edge-arm64",
+      "displayName": "Edge for arm64 Linux (cross-compiled), with the airoxr-edge package",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-linux-gnu.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "AIROXR_DEFCONFIG": "${sourceDir}/configs/edge_defconfig",
+        "AIROXR_BUILD_TESTS": "ON",
+        "AIROXR_EDGE_PACKAGE": "ON"
+      }
+    },
+    {
       "name": "air-host",
       "displayName": "Air options, built and tested on the host",
       "inherits": "host-base",
@@ -56,7 +69,8 @@
     { "name": "edge-host", "configurePreset": "edge-host" },
     { "name": "server-host", "configurePreset": "server-host" },
     { "name": "space-host", "configurePreset": "space-host" },
-    { "name": "air-host", "configurePreset": "air-host" }
+    { "name": "air-host", "configurePreset": "air-host" },
+    { "name": "edge-arm64", "configurePreset": "edge-arm64" }
   ],
   "testPresets": [
     { "name": "nano-host", "configurePreset": "nano-host", "output": { "outputOnFailure": true } },

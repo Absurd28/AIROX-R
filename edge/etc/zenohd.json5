@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+// zenohd 1.10.2 on an AIROX-R Edge computer: a router that listens on TCP
+// port 7447 for this computer's nodes, the robot's boards and ROS 2. No
+// multicast scouting and no gossip: peers name the router's address.
+{
+  mode: "router",
+  listen: { endpoints: ["tcp/[::]:7447"] },
+  scouting: {
+    multicast: { enabled: false },
+    gossip: { enabled: false },
+  },
+}

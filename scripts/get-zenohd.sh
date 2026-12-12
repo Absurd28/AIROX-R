@@ -4,13 +4,17 @@
 # check it against a pinned SHA-256, and unpack it to ~/.cache/airoxr-zenohd.
 # Tests that need a router (test_zenoh, tests/integration) look for it there.
 #
-#   scripts/get-zenohd.sh [--serial]
+#   scripts/get-zenohd.sh [--serial | --aarch64]
 #
 # --serial instead builds zenohd 1.10.2 from source with the serial link
 # (zenoh's transport_serial feature, not in the release binaries), for the
 # ESP32-S3 in QEMU, whose only link is a UART. It needs cargo (rustup); the
 # source pins its own Rust toolchain. The binary goes to
 # ~/.cache/airoxr-zenohd-serial; the build tree is removed afterwards.
+#
+# --aarch64 instead downloads the aarch64 Linux release (pinned SHA-256) to
+# ~/.cache/airoxr-zenohd-aarch64, for the Edge package (edge/). It does not
+# run here, so its version is not checked by running it.
 set -euo pipefail
 
 VERSION=1.10.2
@@ -33,6 +37,26 @@ if [ "${1:-}" = "--serial" ]; then
     cp "$SDIR/src/target/release/zenohd" "$SDIR/zenohd"
     rm -rf "$SDIR/src"
     echo "get-zenohd: zenohd $VERSION (serial) in $SDIR"
+    exit 0
+fi
+
+if [ "${1:-}" = "--aarch64" ]; then
+    # SHA-256 from the GitHub release's asset digest, recorded on 12 Dec 2026.
+    A_SHA256=7852171c442d94b5ab000a358ecc8ecbedefbc257a43669265926ce04802d1d3
+    A_URL="https://github.com/eclipse-zenoh/zenoh/releases/download/$VERSION/zenoh-$VERSION-aarch64-unknown-linux-gnu-standalone.zip"
+    ADIR="${AIROXR_ZENOHD_AARCH64_DIR:-$HOME/.cache/airoxr-zenohd-aarch64}"
+    if [ -f "$ADIR/zenohd" ] && [ "$(cat "$ADIR/VERSION" 2>/dev/null)" = "$VERSION" ]; then
+        echo "get-zenohd: zenohd $VERSION (aarch64) already in $ADIR"
+        exit 0
+    fi
+    mkdir -p "$ADIR"
+    curl -sSLf -o "$ADIR/zenoh.zip" "$A_URL"
+    echo "$A_SHA256  $ADIR/zenoh.zip" | sha256sum -c --quiet -
+    python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract("zenohd", sys.argv[2])' "$ADIR/zenoh.zip" "$ADIR"
+    chmod +x "$ADIR/zenohd"
+    rm -f "$ADIR/zenoh.zip"
+    echo "$VERSION" > "$ADIR/VERSION"
+    echo "get-zenohd: zenohd $VERSION (aarch64) in $ADIR"
     exit 0
 fi
 

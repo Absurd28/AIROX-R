@@ -162,6 +162,15 @@ if(CONFIG_AIROXR_TRANSPORT_ZENOH)
     add_subdirectory(apps/nano_node/linux)
 endif()
 
+# The airoxr-edge package (edge/), for the edge-arm64 preset.
+option(AIROXR_EDGE_PACKAGE "Build the airoxr-edge Debian package (arm64)" OFF)
+if(AIROXR_EDGE_PACKAGE)
+    if(NOT CONFIG_AIROXR_TRANSPORT_ZENOH)
+        message(FATAL_ERROR "AIROXR_EDGE_PACKAGE needs the Zenoh transport (configs/edge_defconfig)")
+    endif()
+    add_subdirectory(edge)
+endif()
+
 if(AIROXR_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)

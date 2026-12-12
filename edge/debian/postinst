@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -e
+if [ "$1" = "configure" ]; then
+    systemd-sysusers airoxr.conf
+    # The key in edge.env is the operator's: only root and airoxr read it.
+    chown root:airoxr /etc/airoxr/edge.env
+    chmod 0640 /etc/airoxr/edge.env
+    systemctl enable airoxr-zenohd.service airoxr-base-controller.service >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl restart airoxr-zenohd.service airoxr-base-controller.service || true
+    fi
+fi
+exit 0
