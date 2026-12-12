@@ -158,7 +158,7 @@ class Robot:
                              distance=float(distance), angle=float(angle), speed=float(speed),
                              origin=ORIGIN_ASSISTANT, label=label[:32])
         self.bus.publish("/nav/goal", "airoxr_msgs/msg/NavGoal", goal)
-        first = self.bus.wait_for("/nav/status", lambda m: m.id == gid, 3.0)
+        first = self.bus.wait_for("/nav/status", lambda m: m.id == gid, 3.0, sleep=self.sleep)
         if first is None:
             raise RobotError("the navigator did not answer (is airoxr-navigator running?)")
         clock = self.bus.clock
@@ -193,7 +193,8 @@ class Robot:
         req = self.bus.make("airoxr_msgs/msg/ConfirmRequest", id=rid, action="base/arm", target="base",
                             summary=summary[:160], origin=ORIGIN_ASSISTANT)
         self.bus.publish("/confirm/request", "airoxr_msgs/msg/ConfirmRequest", req)
-        reply = self.bus.wait_for("/confirm/reply", lambda m: m.id == rid, self.confirm_timeout_s)
+        reply = self.bus.wait_for("/confirm/reply", lambda m: m.id == rid, self.confirm_timeout_s,
+                                  sleep=self.sleep)
         if reply is None:
             raise RobotError("no answer from the operator's confirmer (is airoxr-confirm running?)")
         if not reply.approved:

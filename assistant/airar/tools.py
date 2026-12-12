@@ -66,6 +66,13 @@ class Tool:
     readback: Callable[[dict, Any], tuple[bool, str]] | None = None
     changes_state: bool = False
 
+    def normalise(self, args: dict) -> dict:
+        """Drop optional numbers given as 0: small models fill every field, and a zero
+        distance, angle or speed means "not given" (the navigator's default speed)."""
+        return {k: v for k, v in args.items()
+                if not (k not in self.required and self.params.get(k, {}).get("type") == "number"
+                        and not isinstance(v, bool) and v == 0)}
+
     def risk_of(self, args: dict) -> Risk:
         return self.risk(args) if callable(self.risk) else self.risk
 
@@ -162,8 +169,8 @@ def build(robot: Robot) -> Registry:
     reg.add(Tool("where_am_i", "the robot's position and heading from odometry, and the nearest named "
                  "place", {}, [], where_am_i))
     reg.add(Tool("list_places", "the named places the robot can go to", {}, [], list_places))
-    reg.add(Tool("sensors", "list the sensors and joints, or read one by name",
-                 {"name": S("a sensor or joint name; omit to list them")}, [], sensors,
+    reg.add(Tool("sensors", "with no arguments, list the sensors and joints; with name, read that one",
+                 {"name": S("an exact sensor or joint name from the list")}, [], sensors,
                  entities=lambda a: [] if "name" not in a else [
                      ("sensor", a["name"], a["name"].lower() in [n.lower() for n in robot.sensor_names()],
                       robot.sensor_names())]))
@@ -200,8 +207,9 @@ def build(robot: Robot) -> Registry:
             return True, f"the navigator reports arrived and odometry puts the robot {d:.2f} m from the {data['place']}"
         return False, f"odometry puts the robot {d:.2f} m from the {data['place']}, more than {ARRIVE_TOLERANCE_M} m"
 
-    reg.add(Tool("go_to", "drive to a named place (the base must be armed)",
-                 {"place": S("a named place, e.g. one from list_places"),
+    reg.add(Tool("go_to", "drive to a named place; the places are: "
+                 + ", ".join(place_names()) + " (the base must be armed)",
+                 {"place": S("the place's name"),
                   "speed_m_s": N("optional speed in m/s")}, ["place"], go_to, risk=Risk.MOTION,
                  entities=lambda a: [("place", a["place"], a["place"].lower() in robot.places, place_names())],
                  limits=goto_limits, readback=go_to_readback, changes_state=True))
@@ -249,8 +257,9 @@ def build(robot: Robot) -> Registry:
             return True, f"odometry shows the heading changed by {turned:.0f} degrees"
         return False, f"odometry shows the heading changed by {turned:.0f} degrees, not {a['turn_deg']}"
 
-    reg.add(Tool("move", "drive straight a distance (negative is backwards) or turn in place by an "
-                 "angle (positive is left); the base must be armed",
+    reg.add(Tool("move", "drive straight by distance_m metres (negative is backwards), OR turn in "
+                 "place by turn_deg degrees (positive is left, negative is right); give only one "
+                 "of them (the base must be armed)",
                  {"distance_m": N("metres to drive"), "turn_deg": N("degrees to turn"),
                   "speed_m_s": N("optional speed in m/s, for distances")}, [], move, risk=Risk.MOTION,
                  limits=move_limits, readback=move_readback, changes_state=True))
@@ -294,7 +303,8 @@ def build(robot: Robot) -> Registry:
             return False, f"I could not read the base back: {exc}"
         return False, f"the base does not report itself {'armed' if want else 'disarmed'} (last event: {last})"
 
-    reg.add(Tool("arm", "arm the base so it can drive (the operator must approve), or disarm it",
+    reg.add(Tool("arm", "armed true: ask the operator to arm the base so it can drive (you call it, "
+                 "the operator approves); armed false: disarm the base at once",
                  {"armed": {"type": "boolean", "description": "true to arm, false to disarm"}}, ["armed"],
                  arm, risk=lambda a: Risk.OPERATOR if a.get("armed") else Risk.SAFE,
                  readback=arm_readback, changes_state=True))

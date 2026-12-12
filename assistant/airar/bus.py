@@ -158,8 +158,9 @@ class Bus:
         return Sample(got[0], self.clock() - got[1])
 
     def wait_for(self, topic: str, predicate: Callable[[Any], bool], timeout_s: float,
-                 poll_s: float = 0.02):
-        """The first latest message on topic that satisfies predicate, or None."""
+                 poll_s: float = 0.02, sleep: Callable[[float], None] = time.sleep):
+        """The first latest message on topic that satisfies predicate, or None.
+        sleep must advance self.clock (time.sleep for the real clock)."""
         end = self.clock() + timeout_s
         while True:
             s = self.latest(topic)
@@ -167,7 +168,7 @@ class Bus:
                 return s.msg
             if self.clock() >= end:
                 return None
-            time.sleep(poll_s)
+            sleep(poll_s)
 
     def close(self) -> None:
         for s in self._subs:

@@ -47,6 +47,40 @@ def on(layer: int) -> bool:
     return layer not in _off
 
 
+# ---------------- layer 3: questions no tool can answer ----------------
+# Things this robot has no tool for. A question about them can only be answered by guessing, so it
+# is answered "I'm not sure" in code before any model sees it (as AIRA does for email or weather).
+UNCOVERED = (
+    (r"\bbattery|\bcharge level|\bhow much charge|\bpower level", "battery sensor"),
+    (r"\bcamera|\bsees?\b|\bvision\b|\bpicture|\bphoto|\bcolou?r\b", "camera"),
+    (r"\blidar|\bultrasonic|\bsonar|\bradar|\bobstacles?\b|\banyone\b|\bsomeone\b|\bpeople\b",
+     "obstacle sensor"),
+    (r"\bgps\b|\blatitude|\blongitude", "GPS"),
+    (r"\btemperature|\bhow hot\b|\bhow cold\b|\bthermometer", "temperature sensor"),
+    (r"\bwi-?fi\b|\bsignal strength|\bnetwork\b", "network monitor"),
+    (r"\bhow many times\b|\bhow often\b|\blast time\b|\bwho (?:drove|used|moved|controlled)\b|"
+     r"\byesterday\b|\bearlier\b|\bever been\b|\bso far today\b|\btimes? today\b", "history"),
+)
+QUESTION = re.compile(r"\?\s*$|^\s*(?:what|how|is|are|was|were|who|when|where|which|does|do|did|can|could|"
+                      r"show|tell|read|check)\b", re.I)
+
+
+def uncovered_topic(command: str) -> str | None:
+    """What the command asks about that no AIRA-R tool can see, or None."""
+    if not QUESTION.search(command):
+        return None
+    for pattern, topic in UNCOVERED:
+        if re.search(pattern, command, re.I):
+            return topic
+    return None
+
+
+def uncovered_reply(topic: str) -> str:
+    if topic == "history":
+        return f"{NOT_SURE} I keep no record of what the robot did before, so I can't tell."
+    return f"{NOT_SURE} This robot has no {topic}, so I can't tell."
+
+
 # ---------------- layer 2 ----------------
 
 def missing_entities(tool, args: dict) -> list[tuple[str, str, list[str]]]:
@@ -107,10 +141,14 @@ NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, 
 @dataclass
 class Evidence:
     texts: list[str] = field(default_factory=list)
+    tool_texts: list[str] = field(default_factory=list)  # tool results only, not the user's words
     list_lengths: set[int] = field(default_factory=set)
 
-    def add(self, obj) -> None:
-        self.texts.append(obj if isinstance(obj, str) else json.dumps(obj, default=str))
+    def add(self, obj, from_tool: bool = True) -> None:
+        text = obj if isinstance(obj, str) else json.dumps(obj, default=str)
+        self.texts.append(text)
+        if from_tool:
+            self.tool_texts.append(text)
         self._walk(obj)
 
     def _walk(self, obj) -> None:
@@ -148,9 +186,22 @@ def _num_supported(value: str, evidence_nums: list[float], measured: bool) -> bo
     return False
 
 
+# Devices a reply may name only if a tool result does: "the GPS says..." over odometry is a lie
+# even when every number in it is right. A negated mention ("there is no GPS") is fine.
+DEVICES = re.compile(r"\b(gps|camera|lidar|ultrasonic|sonar|radar|battery|thermometer|temperature sensor|"
+                     r"microphone|compass|gripper|wi-?fi|map)\b", re.I)
+
+
 def check_reply(reply: str, ev: Evidence) -> list[str]:
     """Claims in the reply that the evidence does not support."""
     problems = []
+    tools_blob = "\n".join(ev.tool_texts).lower()
+    for sentence in re.split(r"(?<=[.!?])\s+", reply):
+        if NEGATION.search(sentence):
+            continue
+        for m in DEVICES.finditer(sentence):
+            if m.group(1).lower() not in tools_blob:
+                problems.append(f"{m.group(1)} is not in the tool results")
     nums = ev.numbers()
     for m in NUM_RE.finditer(reply):
         n = m.group(0)

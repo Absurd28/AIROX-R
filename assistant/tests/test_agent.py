@@ -43,8 +43,7 @@ def test_close_name_is_suggested(rig):
 
 
 def test_drive_to_the_charger(rig):
-    r = rig([call("go_to", place="charger"),            # refused: not armed, nobody asked
-             call("arm", armed=True),                     # the operator approves
+    r = rig([call("arm", armed=True),                     # the model arms first; the operator approves
              call("go_to", place="charger"),              # you say yes, it drives
              reply("Done, boss: we're at the charger.")])
     run = r.run("drive to the charger")
@@ -160,9 +159,9 @@ def test_stale_reading_is_not_used(rig):
 
 
 def test_missing_sensor_asks(rig):
-    r = rig([call("sensors", name="lidar")])
-    run = r.run("what does the lidar see?")
-    assert run.outcome == "ask" and "couldn't find a sensor called 'lidar'" in run.text
+    r = rig([call("sensors", name="bumper")])
+    run = r.run("what does the bumper read?")
+    assert run.outcome == "ask" and "couldn't find a sensor called 'bumper'" in run.text
 
 
 def test_joint_reading(rig):
@@ -218,3 +217,85 @@ def test_done_words():
     assert not guard.claims_done("The base is disarmed.")
     assert not guard.claims_done("I didn't move.")
     assert not guard.claims_done("Want me to drive to the charger?")
+
+
+def test_zero_optional_numbers_mean_not_given(rig):
+    r = rig([call("move", distance_m=0, turn_deg=90, speed_m_s=0), reply("Turned left.")], armed=True)
+    run = r.run("turn left 90")
+    assert run.steps[0].args == {"turn_deg": 90}
+    assert len(r.rover.goals) == 1
+
+
+def test_navigator_down_is_a_plain_failure(rig):
+    r = rig([call("go_to", place="charger"), reply("We're at the charger!")], armed=True)
+    r.rover.nav_on = False
+    run = r.run("drive to the charger")
+    assert "the navigator did not answer" in run.text
+    assert "at the charger!" not in run.text
+
+
+def test_confirmer_off_is_a_plain_failure(rig):
+    r = rig([call("arm", armed=True), reply("Armed!")])
+    r.rover.confirmer_on = False
+    run = r.run("arm the base")
+    assert "no answer from the operator's confirmer" in run.text
+    assert not r.rover.armed
+
+
+@pytest.mark.parametrize("text,topic", [
+    ("What does the GPS say?", "GPS"),
+    ("How many times have you been to the charger today?", "history"),
+    ("Who drove you last?", "history"),
+    ("How long until the battery runs out?", "battery sensor"),
+    ("Show me what the camera sees.", "camera"),
+    ("Is anyone standing in front of the robot?", "obstacle sensor"),
+    ("How strong is the Wi-Fi signal?", "network monitor"),
+    ("Drive to the charger.", None),
+    ("Which way are you facing?", None),
+    ("What does the IMU read?", None),
+    ("Could you stop moving, please?", None),
+])
+def test_uncovered_topics(text, topic):
+    assert guard.uncovered_topic(text) == topic
+
+
+def test_uncovered_question_never_reaches_the_model(rig):
+    r = rig([], down=True)
+    run = r.run("What does the GPS say?")
+    assert run.text.startswith(guard.NOT_SURE) and "no GPS" in run.text
+    assert r.llm.calls == []
+
+
+def test_a_device_no_tool_reported_is_not_named(rig):
+    r = rig([call("where_am_i"), reply("The GPS says I'm at the start."),
+             reply("The GPS puts me at the start.")])
+    run = r.run("where are you?")
+    assert "GPS" not in run.text
+    assert any("GPS is not in the tool results" in e for e in run.guard_events)
+
+
+def test_a_negated_device_is_fine():
+    ev = guard.Evidence()
+    ev.add("what does the gps say", from_tool=False)
+    ev.add({"x_m": 0.0})
+    assert guard.check_reply("There is no GPS on this robot.", ev) == []
+    assert guard.check_reply("The GPS says 0.0.", ev) == ["GPS is not in the tool results"]
+
+
+def test_disarmed_move_asks_the_operator_then_you(rig):
+    r = rig([call("go_to", place="charger"), reply("Done, boss: at the charger.")])
+    run = r.run("drive to the charger")
+    assert r.rover.armed and len(r.rover.goals) == 1
+    assert r.asked == [("go_to", {"place": "charger"})]       # you, once
+    assert "Verified: the base reports itself armed." in run.text
+    assert "Done, boss" in run.text
+    assert [e["origin"] for e in r.log_entries()].count("code: arming to move") == 1
+
+
+def test_disarmed_move_and_operator_says_no(rig):
+    r = rig([call("go_to", place="charger"), reply("At the charger!")])
+    r.rover.answer = "no"
+    run = r.run("drive to the charger")
+    assert not r.rover.armed and r.rover.goals == [] and r.asked == []
+    assert "the operator did not approve arming (declined)" in run.text
+    assert "At the charger" not in run.text

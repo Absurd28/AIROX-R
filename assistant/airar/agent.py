@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from . import guard
 from .broker import Broker
 from .llm import LLM, LLMError
-from .tools import SAMPLED, Registry, ToolResult
+from .tools import NOT_ARMED, SAMPLED, Registry, ToolResult
 
 PERSONA = (
     "You are AIRA-R, the robot side of AIRA (Adaptive Intelligent Research Assistant), running on "
@@ -33,6 +33,11 @@ RULES = """Rules:
 - To drive somewhere named, use go_to with the place name. To drive a distance or turn, use move.
   If the base is not armed, use arm with armed true first; the operator approves it, not you.
 - If the user says stop, halt or freeze, use stop at once.
+- Examples: "go 2 metres forward" -> {"tool": "move", "args": {"distance_m": 2}};
+  "reverse 1 metre" -> {"tool": "move", "args": {"distance_m": -1}};
+  "turn right 30 degrees" -> {"tool": "move", "args": {"turn_deg": -30}};
+  "what sensors are there?" -> {"tool": "sensors", "args": {}};
+  "arm the robot" -> {"tool": "arm", "args": {"armed": true}}.
 - Finish with {"tool": "reply", "args": {"text": ...}}: a short answer using only values that
   appear in the tool results, with the same units. If the results do not answer the question,
   reply "I'm not sure" and say what you could not find.
@@ -118,9 +123,16 @@ class RobotAgent:
     # ------------------------------------------------------------------ run
     def run(self, task: str) -> AgentRun:
         out = AgentRun(task)
+        # layer 3: a question about something no tool can see is answered in code, not guessed
+        topic = guard.uncovered_topic(task) if guard.on(3) else None
+        if topic:
+            out.outcome, out.text = "reply", guard.uncovered_reply(topic)
+            out.guard_events.append(f"L3 uncovered topic: {topic}")
+            return out
         messages = self.first_messages(task)
         evidence = guard.Evidence()
-        evidence.add(task)
+        evidence.add(task, from_tool=False)
+        arming_tried = False
         try:
             for _ in range(self.max_steps):
                 step = self.propose(messages)
@@ -133,6 +145,8 @@ class RobotAgent:
                     return self._finish(out, messages, args.get("text", ""), evidence)
 
                 t = self.registry.get(tool)
+                if t is not None and isinstance(args, dict):
+                    args = t.normalise(args)
                 if t is not None and self.broker.validate(tool, args) is None:
                     # layer 2: everything the call names must exist now
                     missing = guard.missing_entities(t, args) if guard.on(2) else []
@@ -152,21 +166,24 @@ class RobotAgent:
                             opts = sorted({f"{s.get('tool')}({json.dumps(s.get('args'))})" for s in samples})
                             return self._ask(out, "I'm not sure exactly what you want me to do. I "
                                              "considered: " + "; ".join(opts) + ". Which one do you mean")
-                        args = chosen.get("args") or {}
+                        args = t.normalise(chosen.get("args") or {})
 
                 decision, result = self.broker.execute(tool, args)
-                s = Step(tool, args, decision.reason, result.to_dict())
-                if t is not None and result.ok and t.changes_state:
-                    s.mutating = True
-                    if t.readback is None:
-                        s.verified, s.readback = False, "its effect cannot be checked automatically"
-                    else:
-                        try:
-                            s.verified, s.readback = t.readback(args, result.data)
-                        except Exception as exc:
-                            s.verified, s.readback = False, f"read-back failed: {exc}"
-                    out.guard_events.append(f"L6 {tool} verified={s.verified}: {s.readback}")
-                out.steps.append(s)
+                if (decision.reason == f"rejected: {NOT_ARMED}" and not arming_tried
+                        and self.registry.get("arm") is not None):
+                    # Moving needs an armed base. Asking for that is not left to the model: AIRA-R
+                    # asks the operator's confirmer (their signed approval is still the gate), once
+                    # per command, then tries the move again (which still needs your yes).
+                    arming_tried = True
+                    out.guard_events.append(f"{tool} refused while disarmed: asking the operator to arm")
+                    arm_step = self._execute("arm", {"armed": True}, out, origin="code: arming to move")
+                    evidence.add(arm_step.result.get("data") if arm_step.result.get("ok")
+                                 else {"error": arm_step.result.get("error")})
+                    if arm_step.mutating:
+                        evidence.add(arm_step.readback)
+                    if arm_step.verified:
+                        decision, result = self.broker.execute(tool, args)
+                s = self._step(t, tool, args, decision, result, out)
                 evidence.add(result.data if result.ok else {"error": result.error})
                 if s.mutating:
                     evidence.add(s.readback)
@@ -189,6 +206,26 @@ class RobotAgent:
         out.text = "\n".join([f"{guard.NOT_SURE} I stopped after {self.max_steps} steps without finishing."]
                              + guard.status_lines(out.tool_calls))
         return out
+
+    def _step(self, t, tool: str, args: dict, decision, result: ToolResult, out: AgentRun) -> Step:
+        """Record a call's outcome and, for a state change, read the new state back (layer 6)."""
+        s = Step(tool, args, decision.reason, result.to_dict())
+        if t is not None and result.ok and t.changes_state:
+            s.mutating = True
+            if t.readback is None:
+                s.verified, s.readback = False, "its effect cannot be checked automatically"
+            else:
+                try:
+                    s.verified, s.readback = t.readback(args, result.data)
+                except Exception as exc:
+                    s.verified, s.readback = False, f"read-back failed: {exc}"
+            out.guard_events.append(f"L6 {tool} verified={s.verified}: {s.readback}")
+        out.steps.append(s)
+        return s
+
+    def _execute(self, tool: str, args: dict, out: AgentRun, origin: str) -> Step:
+        decision, result = self.broker.execute(tool, args, origin=origin)
+        return self._step(self.registry.get(tool), tool, args, decision, result, out)
 
     def _ask(self, out: AgentRun, question: str) -> AgentRun:
         q = question.strip() or "Can you tell me more about what you want"

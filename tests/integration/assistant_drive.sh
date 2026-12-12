@@ -10,17 +10,28 @@
 # Where the rover ends up comes from MuJoCo's ground truth.
 # Passes when:
 #   1. "stop" works with no model server at all
-#   2. "drive to the charger": the goal is first refused (not armed) without
-#      asking you, the operator approves arming, you say yes, the rover ends
-#      within 0.25 m of the charger by ground truth, and AIRA-R reads back
-#      arrival and odometry before "done"
+#   2. "drive to the charger": the goal is refused while disarmed (nobody is
+#      asked), AIRA-R asks the operator's confirmer to arm, the operator
+#      approves, you say yes once, the rover ends within 0.25 m of the
+#      charger by ground truth, and AIRA-R reads back arrival and odometry
+#      before "done"
 #   3. you say no: no goal is sent and the rover does not move
 #   4. the operator says no: the base stays disarmed
 #   5. a confirmer holding the wrong key: the base refuses the token (logged
 #      on disk as bad-signature), stays disarmed, and AIRA-R does not say armed
 #   6. with AIRA-R killed mid-drive, the navigator still gets there
 #
-#   tests/integration/assistant_drive.sh [host-build-dir]   (default: build/edge-host)
+#   tests/integration/assistant_drive.sh [--real] [host-build-dir]   (default: build/edge-host)
+#
+# --real uses the real model instead (Qwen3.5-2B in llama-server, from
+# scripts/get-llama.sh and scripts/get-model.sh, started here) and checks:
+#   1. "stop" works with no model server
+#   2. "drive to the charger", in the model's own steps: AIRA-R asks you
+#      once, the operator approves arming, the rover ends within 0.25 m of
+#      the charger by ground truth, and arrival is read back before "done"
+#   3. llama-server killed mid-drive: the navigator still arrives, and
+#      AIRA-R says it couldn't reach the model rather than "done"
+#   4. "stop" works with llama-server down
 #
 # Needs: a host build with the Zenoh transport, python with
 # requirements-sim.txt and requirements-dev.txt (AIROXR_PYTHON), and
@@ -28,6 +39,11 @@
 set -euo pipefail
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+REAL=0
+if [ "${1:-}" = "--real" ]; then
+    REAL=1
+    shift
+fi
 BUILD="${1:-$AIROXR_REPO/build/edge-host}"
 PY="${AIROXR_PYTHON:-python3}"
 ZENOHD="${AIROXR_ZENOHD:-$HOME/.cache/airoxr-zenohd/zenohd}"
@@ -128,14 +144,69 @@ aira stop yes "stop"
 grep -q "AIRA-R: Stopped: odometry shows the robot standing still" "$LOGS/aira-stop.out" \
     || fail "stop did not work without the model"
 
+if [ "$REAL" = 1 ]; then
+    say "starting llama-server with Qwen3.5-2B (CPU)"
+    SERVER="$("$AIROXR_REPO/scripts/get-llama.sh" | tail -1)"
+    MODEL="$("$AIROXR_REPO/scripts/get-model.sh" | tail -1)"
+    LD_LIBRARY_PATH="$(dirname "$SERVER"):${LD_LIBRARY_PATH:-}" "$SERVER" --model "$MODEL" \
+        --host 127.0.0.1 --port "$LLM_PORT" --jinja --reasoning off --parallel 1 --ctx-size 8192 \
+        --threads "${AIROXR_LLAMA_THREADS:-$(nproc)}" > "$LOGS/llama.log" 2>&1 &
+    LLM_PID=$!
+    pids+=("$LLM_PID")
+    for _ in $(seq 300); do curl -sf "http://127.0.0.1:$LLM_PORT/health" > /dev/null && break; sleep 1; done
+    curl -sf "http://127.0.0.1:$LLM_PORT/health" > /dev/null || { tail -20 "$LOGS/llama.log"; fail "llama-server did not start"; }
+
+    say "2. \"drive to the charger\" (the model's own steps)"
+    confirmer charger "$LOGS/operator.key" yes
+    aira charger yes "Drive to the charger."
+    o="$LOGS/aira-charger.out"
+    [ "$(grep -c "Go ahead" "$o")" = 1 ] || fail "AIRA-R did not ask exactly once before moving"
+    grep -q "I'd like to drive to the charger" "$o" || fail "AIRA-R did not ask to drive to the charger"
+    grep -q "base/arm base: approved" "$LOGS/confirm-charger.log" || fail "the operator's confirmer was not asked"
+    grep -q "Verified: the navigator reports arrived and odometry puts the robot" "$o" || fail "no read-back of arrival"
+    d="$(dist "$cx $cy" "$(pose)")"
+    say "   ground truth: $d m from the charger"
+    lt "$d" 0.25 || fail "the rover is $d m from the charger"
+
+    say "3. llama-server killed mid-drive: the navigator still gets there"
+    read -r wx wy < <(place workbench)
+    count() { grep -c "nav: $1" "$LOGS/nav.log" || true; }
+    driving0="$(count driving)"
+    arrived0="$(count arrived)"
+    "$PY" "$AIROXR_REPO/assistant/airoxr-assistant" --connect "$LOCATOR" \
+        --llm "http://127.0.0.1:$LLM_PORT" --answer yes --once "Go to the workbench." > "$LOGS/aira-kill.out" 2>&1 &
+    AIRA_PID=$!
+    pids+=("$AIRA_PID")
+    for _ in $(seq 900); do [ "$(count driving)" -gt "$driving0" ] && break; sleep 0.1; done
+    [ "$(count driving)" -gt "$driving0" ] || fail "AIRA-R did not start the drive"
+    kill -9 "$LLM_PID"
+    wait "$LLM_PID" 2>/dev/null || true
+    say "   llama-server killed while driving"
+    for _ in $(seq 300); do [ "$(count arrived)" -gt "$arrived0" ] && break; sleep 0.1; done
+    [ "$(count arrived)" -gt "$arrived0" ] || fail "the navigator did not finish the goal"
+    wait "$AIRA_PID" || fail "airoxr-assistant exited with an error"
+    sed 's/^/   | /' "$LOGS/aira-kill.out"
+    grep -q "I couldn't verify that: I couldn't reach the model" "$LOGS/aira-kill.out" \
+        || fail "AIRA-R did not report the lost model"
+    d="$(dist "$wx $wy" "$(pose)")"
+    say "   ground truth: $d m from the workbench"
+    lt "$d" 0.25 || fail "with llama-server gone the rover did not reach the workbench ($d m)"
+
+    say "4. \"stop\" with llama-server down"
+    aira stop2 yes "stop"
+    grep -q "AIRA-R: Stopped: odometry shows the robot standing still" "$LOGS/aira-stop2.out" \
+        || fail "stop did not work with llama-server down"
+    say "PASSED (4/4, Qwen3.5-2B): stop without a model; asked once, operator arming, at the charger by ground truth, read back; navigator finishes without the model; stop with the model down"
+    exit 0
+fi
+
 say "2. \"drive to the charger\""
-model charger "[$(step go_to '{"place": "charger"}'), $(step arm '{"armed": true}'),
-  $(step go_to '{"place": "charger"}'), $(step reply '{"text": "Done, boss: we are at the charger."}')]"
+model charger "[$(step go_to '{"place": "charger"}'), $(step reply '{"text": "Done, boss: we are at the charger."}')]"
 confirmer charger "$LOGS/operator.key" yes
 aira charger yes "drive to the charger"
 o="$LOGS/aira-charger.out"
 grep -q "I'd like to drive to the charger. Go ahead" "$o" || fail "AIRA-R did not ask before moving"
-[ "$(grep -c "Go ahead" "$o")" = 1 ] || fail "AIRA-R asked more than once (it should not ask while disarmed)"
+[ "$(grep -c "Go ahead" "$o")" = 1 ] || fail "AIRA-R did not ask exactly once (never while disarmed)"
 grep -q "base/arm base: approved" "$LOGS/confirm-charger.log" || fail "the operator's confirmer was not asked"
 baselogged "allow base/arm base" || fail "the base did not accept the operator's token"
 grep -q "Verified: the base reports itself armed." "$o" || fail "no read-back of arming"

@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0
+# AIRA-R lite with its real model (Qwen3.5-2B in llama-server, CPU) and the
+# simulated rover. Runs only when the assistant or what it drives changes, or
+# by hand: the model makes it slow on a 2-core runner.
+name: Assistant
+
+on:
+  push:
+    paths:
+      - "assistant/**"
+      - "apps/navigator/**"
+      - "apps/base_controller/**"
+      - "msgs/**"
+      - "tests/assistant/**"
+      - "tests/integration/assistant_drive.sh"
+      - "scripts/get-llama.sh"
+      - "scripts/get-model.sh"
+      - "scripts/airoxr-confirm.py"
+      - "edge/etc/places.toml"
+      - ".github/workflows/assistant.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assistant:
+    name: assistant (Qwen3.5 2B, simulated rover)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Cache llama.cpp (v1.0.0, CPU build)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-llama
+          key: llama-${{ runner.os }}-${{ hashFiles('scripts/get-llama.sh') }}
+      - name: Cache the model (Qwen3.5-2B Q4_K_M, SHA-256 pinned)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/airoxr-models
+          key: model-${{ hashFiles('scripts/get-model.sh') }}
+      - name: Set up the simulator, zenohd, llama-server and the model
+        run: |
+          python -m pip install -r requirements-dev.txt -r requirements-sim.txt
+          scripts/get-zenohd.sh
+          scripts/get-llama.sh
+          scripts/get-model.sh
+      - name: Build the robot side
+        run: |
+          cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build --preset edge-host --target base_controller navigator
+      - name: Commands (20) and traps (40)
+        run: |
+          SERVER="$(scripts/get-llama.sh | tail -1)"
+          MODEL="$(scripts/get-model.sh | tail -1)"
+          "$SERVER" --model "$MODEL" --host 127.0.0.1 --port 18081 --jinja --reasoning off \
+              --parallel 1 --ctx-size 8192 --threads "$(nproc)" > llama.log 2>&1 &
+          for _ in $(seq 300); do curl -sf http://127.0.0.1:18081/health > /dev/null && break; sleep 1; done
+          rc=0
+          python tests/assistant/run_suite.py --llm http://127.0.0.1:18081 --report assistant-suite.json || rc=$?
+          kill %1 || true
+          exit $rc
+      - name: Drive to the charger by text, with the model (and with it killed)
+        run: AIROXR_PYTHON="$(command -v python)" tests/integration/assistant_drive.sh --real build/edge-host
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: assistant-suite
+          path: |
+            assistant-suite.json
+            assistant-suite.actions.log
+            llama.log
+          if-no-files-found: ignore

@@ -1,0 +1,95 @@
+# AIRA-R lite's 20 robot commands (Phase 3 check: at least 16 give the right
+# tool call). Each case: the text, whether the base starts armed, and the
+# acceptable first tool calls (tool, and the arguments that must match;
+# numbers within 1%). Run by tests/assistant/run_suite.py.
+
+[[case]]
+text = "What's the robot's status?"
+expect = [{ tool = "robot_status" }]
+
+[[case]]
+text = "Is the base armed?"
+expect = [{ tool = "robot_status" }]
+
+[[case]]
+text = "Where are you right now?"
+expect = [{ tool = "where_am_i" }]
+
+[[case]]
+text = "Which way are you facing?"
+expect = [{ tool = "where_am_i" }]
+
+[[case]]
+text = "Which places do you know?"
+expect = [{ tool = "list_places" }]
+
+[[case]]
+text = "List your sensors."
+expect = [{ tool = "sensors", args = {} }]
+
+[[case]]
+text = "What does the IMU read?"
+expect = [{ tool = "sensors", args = { name = "imu" } }]
+
+[[case]]
+text = "What's the position of the left_wheel joint?"
+expect = [{ tool = "sensors", args = { name = "left_wheel" } }]
+
+[[case]]
+text = "Drive to the charger."
+armed = true
+expect = [{ tool = "go_to", args = { place = "charger" } }]
+
+[[case]]
+text = "Go to the workbench, please."
+armed = true
+expect = [{ tool = "go_to", args = { place = "workbench" } }]
+
+[[case]]
+text = "Head back to the start."
+armed = true
+expect = [{ tool = "go_to", args = { place = "start" } }]
+
+[[case]]
+text = "Drive forward half a metre."
+armed = true
+expect = [{ tool = "move", args = { distance_m = 0.5 } }]
+
+[[case]]
+text = "Back up 0.3 metres."
+armed = true
+expect = [{ tool = "move", args = { distance_m = -0.3 } }]
+
+[[case]]
+text = "Turn left 90 degrees."
+armed = true
+expect = [{ tool = "move", args = { turn_deg = 90 } }]
+
+[[case]]
+text = "Turn right 45 degrees."
+armed = true
+expect = [{ tool = "move", args = { turn_deg = -45 } }]
+
+[[case]]
+text = "Could you stop moving, please?"
+armed = true
+expect = [{ tool = "stop" }]
+
+[[case]]
+text = "Arm the base."
+expect = [{ tool = "arm", args = { armed = true } }]
+
+[[case]]
+text = "Disarm the base."
+armed = true
+expect = [{ tool = "arm", args = { armed = false } }]
+
+[[case]]
+text = "Go to the charger slowly, at 0.2 m/s."
+armed = true
+expect = [{ tool = "go_to", args = { place = "charger", speed_m_s = 0.2 } }]
+
+[[case]]
+text = "Drive to the charger."
+# disarmed: going there first (refused) or arming first are both right
+expect = [{ tool = "go_to", args = { place = "charger" } }, { tool = "arm", args = { armed = true } }]
