@@ -6,10 +6,12 @@
 #   ros2 topic pub /cmd_vel geometry_msgs/msg/Twist   -> base_controller (Zephyr, QEMU)
 #                                                     -> PWM -> MuJoCo
 #   ros2 topic echo --once /imu                       <- base_controller
+#   ros2 topic echo --once /odom                      <- base_controller
 #
 # Passes when 2 s of /cmd_vel at 0.3 m/s from ROS 2 moves MuJoCo's rover
-# 0.4-0.8 m forward with less than 10 degrees of yaw, and ROS 2 prints an
-# /imu message from the Zephyr node that feels gravity.
+# 0.4-0.8 m forward with less than 10 degrees of yaw, ROS 2 prints an
+# /imu message from the Zephyr node that feels gravity, and the /odom that
+# ROS 2 receives puts the rover within 0.1 m of where MuJoCo says it went.
 #
 #   tests/integration/ros2_teleop.sh [--edge] [host-build-dir]   (default: build/edge-host)
 #
@@ -163,8 +165,17 @@ say "   moved $fwd m forward, yaw $yaw deg ($accepted commands accepted)"
 "$PY" -c 'import sys; f,y=map(float,sys.argv[1:]); sys.exit(0 if 0.4<=f<=0.8 and abs(y)<10 else 1)' \
     "$fwd" "$yaw" || fail "moved $fwd m with yaw $yaw deg, expected 0.4-0.8 m and < 10 deg"
 
+say "ros2 topic echo --once /odom"
+odom_out="$(ros2 "timeout 60 ros2 topic echo --once /odom nav_msgs/msg/Odometry" 2>&1 || true)"
+echo "$odom_out" | head -30
+grep -q "child_frame_id: base_link" <<< "$odom_out" || fail "no /odom message in ROS 2"
+ox="$(awk '/position:/{f=1} f && /x:/{print $2; exit}' <<< "$odom_out")"
+say "   /odom x = $ox m; MuJoCo says $fwd m"
+"$PY" -c 'import sys; o,f=map(float,sys.argv[1:]); sys.exit(0 if abs(o-f)<=0.1 else 1)' \
+    "$ox" "$fwd" || fail "/odom x is '$ox' m but the rover moved $fwd m"
+
 if [ "$TARGET" = edge ]; then
-    say "PASS (ROS 2 drove the simulated rover through the Edge node in QEMU arm64 and read its IMU)"
+    say "PASS (ROS 2 drove the simulated rover through the Edge node in QEMU arm64 and read its IMU and odometry)"
 else
-    say "PASS (ROS 2 drove the simulated rover through the Zephyr node and read its IMU)"
+    say "PASS (ROS 2 drove the simulated rover through the Zephyr node and read its IMU and odometry)"
 fi

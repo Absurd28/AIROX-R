@@ -19,6 +19,8 @@ namespace {
 constexpr std::int64_t kNsPerSecond = 1'000'000'000;
 constexpr std::uint32_t kPublishEvery = 2;   // ticks: 25 Hz at 50 Hz
 constexpr std::uint32_t kRefreshEvery = 25;  // ticks: resend PWM twice a second
+constexpr std::uint32_t kStateEvery = 25;    // ticks: /base/state at 2 Hz
+constexpr double kPi = 3.14159265358979323846;
 constexpr double kStillRadS = 0.2;           // a wheel slower than this is "not moving"
 constexpr double kStallMinTargetRadS = 1.0;  // only check wheels asked to turn this fast
 
@@ -115,11 +117,15 @@ Status<StartError> Controller::start(pal::PeriodicTask* loop) noexcept {
 
     auto imu_pub = node_.advertise<sensor_msgs::msg::Imu>("/imu");
     auto joints_pub = node_.advertise<sensor_msgs::msg::JointState>("/joint_states");
-    if (!imu_pub || !joints_pub) {
+    auto odom_pub = node_.advertise<nav_msgs::msg::Odometry>("/odom");
+    auto state_pub = node_.advertise<airoxr_msgs::msg::BaseState>("/base/state");
+    if (!imu_pub || !joints_pub || !odom_pub || !state_pub) {
         return make_error(StartError::kTopics);
     }
     imu_pub_.emplace(imu_pub.value());
     joints_pub_.emplace(joints_pub.value());
+    odom_pub_.emplace(odom_pub.value());
+    state_pub_.emplace(state_pub.value());
     if (!node_.subscribe<geometry_msgs::msg::Twist>("/cmd_vel", &Controller::on_cmd_vel, this) ||
         !node_.subscribe<airoxr_msgs::msg::ArmRequest>("/base/arm", &Controller::on_arm, this)) {
         return make_error(StartError::kTopics);
@@ -193,6 +199,7 @@ void Controller::handle_cmd(const geometry_msgs::msg::Twist& msg) noexcept {
         cmd_linear_ = 0;
         cmd_angular_ = 0;
         ++counters_.refused;
+        set_last_event("base/drive", to_string(verdict.reason));
         stop_locked(false);
     }
 }
@@ -221,7 +228,8 @@ void Controller::handle_arm(const airoxr_msgs::msg::ArmRequest& msg) noexcept {
             log_event("base/arm", config_.target, "bad-token:encode");
             break;
         case apps::ArmOutcome::kRefused:
-            break;  // the broker logged it
+            set_last_event("base/arm", "refused");  // the broker logged why
+            break;
     }
 }
 
@@ -257,16 +265,23 @@ void Controller::tick() noexcept {
 
         // Sensors first: a robot whose encoders have gone quiet is not driven.
         bool sensors_ok = true;
-        for (Wheel& w : wheels_) {
+        std::array<double, 2> moved{};
+        for (std::size_t i = 0; i < wheels_.size(); ++i) {
+            Wheel& w = wheels_.at(i);
             const auto p = w.enc->position_rad();
             if (!p.has_value()) {
                 sensors_ok = false;
                 continue;
             }
+            moved.at(i) = p.value() - w.last_pos;
             if (dt > 0) {
-                w.speed = (p.value() - w.last_pos) / dt;
+                w.speed = moved.at(i) / dt;
             }
             w.last_pos = p.value();
+        }
+        if (sensors_ok) {
+            update_odom_locked(moved.at(0) * config_.wheel_radius_m,
+                               moved.at(1) * config_.wheel_radius_m, dt);
         }
         if (!sensors_ok) {
             if (armed_) {
@@ -309,7 +324,33 @@ void Controller::tick() noexcept {
         ++ticks_;
     }
     if (ticks_ % kPublishEvery == 0) {
-        publish_state(pal::wall_ns());
+        const std::int64_t wall = pal::wall_ns();
+        publish_state(wall);
+        publish_odom(wall);
+    }
+    if (ticks_ % kStateEvery == 0) {
+        publish_base_state(pal::wall_ns());
+    }
+}
+
+void Controller::update_odom_locked(double d_left, double d_right, double dt) noexcept {
+    // Heading from the gyro when there is a reading (wheels slip in turns),
+    // otherwise from the wheels.
+    double d_yaw = (d_right - d_left) / config_.track_m;
+    if (imu_ != nullptr && dt > 0) {
+        const auto r = imu_->read();
+        if (r.has_value()) {
+            d_yaw = r.value().gyro.at(2) * dt;
+        }
+    }
+    const double ds = (d_left + d_right) / 2.0;
+    const double mid = pose_.yaw + d_yaw / 2.0;
+    pose_.x += ds * std::cos(mid);
+    pose_.y += ds * std::sin(mid);
+    pose_.yaw = std::remainder(pose_.yaw + d_yaw, 2.0 * kPi);
+    if (dt > 0) {
+        odom_v_ = ds / dt;
+        odom_w_ = d_yaw / dt;
     }
 }
 
@@ -320,6 +361,7 @@ void Controller::on_watchdog_trip(const char* /*task*/) noexcept {
     cmd_linear_ = 0;
     cmd_angular_ = 0;
     ++counters_.trips;
+    set_last_event("health/watchdog", "trip");
     stop_locked(true);
 }
 
@@ -413,9 +455,69 @@ void Controller::publish_state(std::int64_t wall) noexcept {
     }
 }
 
+void Controller::publish_odom(std::int64_t wall) noexcept {
+    if (!odom_pub_) {
+        return;
+    }
+    nav_msgs::msg::Odometry m{};
+    set_stamp(m.header.stamp, wall);
+    bool ok = msg_set(m.header.frame_id, "odom");
+    ok = msg_set(m.child_frame_id, "base_link") && ok;
+    if (!ok) {
+        return;
+    }
+    {
+        const pal::LockGuard lock(mutex_);
+        m.pose.pose.position.x = pose_.x;
+        m.pose.pose.position.y = pose_.y;
+        m.pose.pose.orientation.z = std::sin(pose_.yaw / 2.0);
+        m.pose.pose.orientation.w = std::cos(pose_.yaw / 2.0);
+        m.twist.twist.linear.x = odom_v_;
+        m.twist.twist.angular.z = odom_w_;
+    }
+    // Rough, fixed uncertainties; z, roll and pitch are not estimated.
+    constexpr std::array<std::size_t, 6> kDiag = {0, 7, 14, 21, 28, 35};
+    constexpr std::array<double, 6> kPoseVar = {0.01, 0.01, 1e6, 1e6, 1e6, 0.03};
+    constexpr std::array<double, 6> kTwistVar = {0.01, 1e6, 1e6, 1e6, 1e6, 0.03};
+    for (std::size_t i = 0; i < kDiag.size(); ++i) {
+        m.pose.covariance.at(kDiag.at(i)) = kPoseVar.at(i);
+        m.twist.covariance.at(kDiag.at(i)) = kTwistVar.at(i);
+    }
+    (void)odom_pub_->publish(m);
+}
+
+void Controller::publish_base_state(std::int64_t wall) noexcept {
+    if (!state_pub_) {
+        return;
+    }
+    airoxr_msgs::msg::BaseState m{};
+    set_stamp(m.stamp, wall);
+    m.devices_ready = sensors_ready();
+    m.max_linear = config_.max_linear_m_s;
+    m.max_angular = config_.max_angular_rad_s;
+    m.armed = armed();
+    {
+        const pal::LockGuard lock(event_mutex_);
+        if (!msg_set(m.last_event, last_event_.data())) {
+            return;
+        }
+    }
+    (void)state_pub_->publish(m);
+}
+
 // ---------------------------------------------------------------------------
 // State and logging
 // ---------------------------------------------------------------------------
+Controller::Pose2D Controller::odometry() const noexcept {
+    const pal::LockGuard lock(mutex_);
+    return pose_;
+}
+
+void Controller::set_last_event(const char* action, const char* reason) noexcept {
+    const pal::LockGuard lock(event_mutex_);
+    (void)std::snprintf(last_event_.data(), last_event_.size(), "%s:%s", action,  // NOLINT
+                        reason);
+}
 bool Controller::sensors_ready() const noexcept {
     return wheels_.at(0).enc != nullptr && wheels_.at(0).enc->ready() &&
            wheels_.at(1).enc->ready() && imu_ != nullptr && imu_->ready();
@@ -453,6 +555,7 @@ void Controller::log_event(const char* action, const char* target, const char* r
     ok = msg_set(record.action, action) && ok;
     ok = msg_set(record.target, target) && ok;
     ok = msg_assign(record.reason, reason, std::min<std::size_t>(std::strlen(reason), 48)) && ok;
+    set_last_event(action, reason);
     if (ok) {
         (void)log_.append(record);
     }

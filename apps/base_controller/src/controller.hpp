@@ -7,6 +7,10 @@
 //   /base/arm     airoxr_msgs/ArmRequest in  arming needs a signed token
 //   /imu          sensor_msgs/Imu       out  25 Hz
 //   /joint_states sensor_msgs/JointState out 25 Hz, left_wheel and right_wheel
+//   /odom         nav_msgs/Odometry     out 25 Hz, wheel odometry: distance from
+//                                            the encoders, heading from the gyro
+//   /base/state   airoxr_msgs/BaseState out 2 Hz: armed, devices ready, envelope,
+//                                            the last refusal or stop
 //
 // Devices, by name in a hal::Registry: PWM channels left_fwd, left_rev,
 // right_fwd, right_rev (one H-bridge per wheel), encoders left_enc and
@@ -37,7 +41,9 @@
 #include "airoxr/node.hpp"
 #include "airoxr/pal.hpp"
 #include "airoxr_msgs/msg/arm_request.hpp"
+#include "airoxr_msgs/msg/base_state.hpp"
 #include "geometry_msgs/msg/twist.hpp"
+#include "nav_msgs/msg/odometry.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/string.hpp"
@@ -101,6 +107,14 @@ class Controller {
     [[nodiscard]] double right_duty() const noexcept;
     [[nodiscard]] Counters counters() const noexcept;
 
+    /// Wheel odometry since start: x, y (m) and heading (rad) in "odom".
+    struct Pose2D {
+        double x = 0;
+        double y = 0;
+        double yaw = 0;
+    };
+    [[nodiscard]] Pose2D odometry() const noexcept;
+
   private:
     struct Wheel {
         hal::PwmChannel* fwd = nullptr;
@@ -128,6 +142,10 @@ class Controller {
     void set_wheel_locked(Wheel& w, double duty, bool force) noexcept;
     void check_stall_locked(Wheel& w, double target, std::int64_t now) noexcept;
     void publish_state(std::int64_t wall) noexcept;
+    void publish_odom(std::int64_t wall) noexcept;
+    void publish_base_state(std::int64_t wall) noexcept;
+    void update_odom_locked(double d_left, double d_right, double dt) noexcept;
+    void set_last_event(const char* action, const char* reason) noexcept;
     void log_event(const char* action, const char* target, const char* reason) noexcept;
 
     Node& node_;
@@ -147,9 +165,16 @@ class Controller {
     std::uint32_t ticks_ = 0;
     Counters counters_{};
     std::int64_t stall_inject_ns_ = 0;
+    Pose2D pose_{};
+    double odom_v_ = 0;               ///< measured linear speed, m/s
+    double odom_w_ = 0;               ///< measured angular speed, rad/s
+    mutable pal::Mutex event_mutex_;  ///< guards last_event_ only (taken inside mutex_ too)
+    std::array<char, 49> last_event_{};
 
     std::optional<Publisher<sensor_msgs::msg::Imu>> imu_pub_;
     std::optional<Publisher<sensor_msgs::msg::JointState>> joints_pub_;
+    std::optional<Publisher<nav_msgs::msg::Odometry>> odom_pub_;
+    std::optional<Publisher<airoxr_msgs::msg::BaseState>> state_pub_;
     sensor_msgs::msg::JointState joints_{};
 };
 

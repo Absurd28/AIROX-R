@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // apps/base_controller with fake devices over the loopback transport: the
 // entity check, arming by token, the envelope, kinematics, the deadman, a
-// lost sensor, read-back (stall) and a watchdog trip.
+// lost sensor, read-back (stall), a watchdog trip, odometry and /base/state.
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -57,10 +57,16 @@ class FakeImu final : public hal::Imu {
   public:
     [[nodiscard]] bool ready() const noexcept override { return true; }
     Result<hal::ImuSample, hal::HalError> read() noexcept override {
+        if (!ok) {
+            return make_error(hal::HalError::kTimeout);
+        }
         hal::ImuSample s;
         s.accel = {0.0, 0.0, 9.81};
+        s.gyro = {0.0, 0.0, gyro_z};
         return s;
     }
+    double gyro_z = 0;
+    bool ok = true;
 };
 
 Controller* g_ctl = nullptr;
@@ -325,6 +331,105 @@ void test_watchdog_trip_stops_the_wheels() {
     rig.watchdog.stop();
 }
 
+struct Received {
+    nav_msgs::msg::Odometry odom{};
+    airoxr_msgs::msg::BaseState state{};
+    int odoms = 0;
+    int states = 0;
+};
+
+void on_odom(const nav_msgs::msg::Odometry& m, void* ctx) noexcept {
+    auto* r = static_cast<Received*>(ctx);
+    r->odom = m;
+    ++r->odoms;
+}
+
+void on_state(const airoxr_msgs::msg::BaseState& m, void* ctx) noexcept {
+    auto* r = static_cast<Received*>(ctx);
+    r->state = m;
+    ++r->states;
+}
+
+constexpr bool kOdomFits = CONFIG_AIROXR_TRANSPORT_MTU >= 1024;
+
+void test_odometry() {
+    Rig rig;
+    Received got;
+    CHECK(rig.operator_node.subscribe<nav_msgs::msg::Odometry>("/odom", &on_odom, &got));
+    CHECK(rig.ctl.start(nullptr).has_value());
+    // Straight: both wheels turn 1 rad per tick, 0.05 m each: 10 ticks = 0.5 m.
+    for (int i = 0; i < 10; ++i) {
+        rig.le.pos += 1.0;
+        rig.re.pos += 1.0;
+        rig.ctl.tick();
+    }
+    auto p = rig.ctl.odometry();
+    CHECK(std::fabs(p.x - 0.5) < 1e-9);
+    CHECK(std::fabs(p.y) < 1e-9);
+    // An Odometry is about 730 bytes of CDR: more than Nano Lite's 512-byte
+    // MTU (nano-coop), which never runs a base. Check the message where it fits.
+    if (kOdomFits) {
+        CHECK(got.odoms >= 5);
+        CHECK(text_is(got.odom.header.frame_id, "odom"));
+        CHECK(text_is(got.odom.child_frame_id, "base_link"));
+        CHECK(std::fabs(got.odom.pose.pose.position.x - 0.5) < 1e-9);
+        CHECK(std::fabs(got.odom.pose.pose.orientation.w - 1.0) < 1e-9);
+        CHECK(got.odom.pose.covariance.at(0) > 0.0);
+    }
+
+    // No gyro reading: heading from the wheels. Opposite turns of 0.3 rad
+    // per tick give 2 * 0.3 * 0.05 / 0.30 = 0.1 rad per tick, about the middle.
+    rig.imu.ok = false;
+    for (int i = 0; i < 10; ++i) {
+        rig.le.pos -= 0.3;
+        rig.re.pos += 0.3;
+        rig.ctl.tick();
+    }
+    p = rig.ctl.odometry();
+    CHECK(std::fabs(p.yaw - 1.0) < 1e-9);
+    CHECK(std::fabs(p.x - 0.5) < 1e-9);  // turning in place does not move it
+
+    // With the gyro: heading comes from it, not the wheels (which slip).
+    rig.imu.ok = true;
+    rig.imu.gyro_z = -1.0;
+    for (int i = 0; i < 10; ++i) {
+        rig.le.pos -= 0.3;  // the wheels say "left"; the gyro says "right"
+        rig.re.pos += 0.3;
+        pal::sleep_ns(20'000'000);
+        rig.ctl.tick();
+    }
+    p = rig.ctl.odometry();
+    CHECK(p.yaw < 1.0 - 0.1);  // turned right by about 0.2 rad
+    CHECK(p.yaw > 1.0 - 0.5);
+}
+
+void test_base_state() {
+    Rig rig;
+    Received got;
+    CHECK(rig.operator_node.subscribe<airoxr_msgs::msg::BaseState>("/base/state", &on_state, &got));
+    CHECK(rig.ctl.start(nullptr).has_value());
+    for (int i = 0; i < 25; ++i) {
+        rig.ctl.tick();
+    }
+    CHECK(got.states == 1);
+    CHECK(!got.state.armed);
+    CHECK(got.state.devices_ready);
+    CHECK(got.state.max_linear > 0.0 && got.state.max_angular > 0.0);
+    rig.drive(0.3, 0.0);  // refused: not armed
+    rig.arm();
+    for (int i = 0; i < 25; ++i) {
+        rig.ctl.tick();
+    }
+    CHECK(got.states == 2);
+    CHECK(got.state.armed);
+    CHECK(text_is(got.state.last_event, "base/drive:not-armed"));
+    rig.drive(5.0, 0.0);
+    for (int i = 0; i < 25; ++i) {
+        rig.ctl.tick();
+    }
+    CHECK(text_is(got.state.last_event, "base/drive:outside-envelope"));
+}
+
 }  // namespace
 
 AIROXR_TEST_MAIN(base_controller) {
@@ -338,5 +443,7 @@ AIROXR_TEST_MAIN(base_controller) {
     test_lost_encoder_stops_and_disarms();
     test_stall_is_reported();
     test_watchdog_trip_stops_the_wheels();
+    test_odometry();
+    test_base_state();
     return airoxr::test::finish("test_base_controller");
 }

@@ -7,7 +7,7 @@ nodes never see our messages. For every .msg file in msgs/ and tests/msgs/:
   1. msggen's hash equals rosbags' hash_rihs01 (an independent implementation);
   2. the generated header carries that hash (when --gen-dir is given).
 And std_msgs/String's hash equals the value ROS 2 itself publishes, and every
-message in a standard ROS 2 package (std_msgs, geometry_msgs, sensor_msgs,
+message in a standard ROS 2 package (std_msgs, geometry_msgs, sensor_msgs, nav_msgs,
 builtin_interfaces) hashes the same as ROS 2 Lyrical's own definition in
 rosbags' type store, so ours cannot drift from the real one.
 
@@ -62,7 +62,7 @@ def main() -> int:
 
     lyrical = get_typestore(Stores.ROS2_LYRICAL)
     standard = ("builtin_interfaces/", "std_msgs/", "geometry_msgs/", "sensor_msgs/",
-                "diagnostic_msgs/")
+                "diagnostic_msgs/", "nav_msgs/")
     checked = 0
     for m in msgs:
         if not m.full_name.startswith(standard):

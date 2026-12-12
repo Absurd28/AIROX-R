@@ -114,6 +114,9 @@ int main(int argc, char** argv) {
     if (std::strcmp(key, "twist") == 0) {
         return run<geometry_msgs::msg::Twist>(is_encode, hex);
     }
+    if (std::strcmp(key, "odometry") == 0) {
+        return run<nav_msgs::msg::Odometry>(is_encode, hex);
+    }
     if (std::strcmp(key, "diagnostics") == 0) {
         return run<diagnostic_msgs::msg::DiagnosticArray>(is_encode, hex);
     }

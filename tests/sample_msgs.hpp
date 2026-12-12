@@ -12,6 +12,7 @@
 #include "airoxr_test_msgs/msg/all_types.hpp"
 #include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "geometry_msgs/msg/twist.hpp"
+#include "nav_msgs/msg/odometry.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/bool.hpp"
@@ -145,6 +146,32 @@ inline bool fill_sample(geometry_msgs::msg::Twist& m) {
     m.angular.y = 0.0;
     m.angular.z = -1.5;
     return true;
+}
+
+inline bool fill_sample(nav_msgs::msg::Odometry& m) {
+    bool ok = true;
+    m.header.stamp.sec = 40;
+    m.header.stamp.nanosec = 250000000U;
+    ok = msg_set(m.header.frame_id, "odom") && ok;
+    ok = msg_set(m.child_frame_id, "base_link") && ok;
+    m.pose.pose.position.x = 1.25;
+    m.pose.pose.position.y = -0.5;
+    m.pose.pose.position.z = 0.0;
+    m.pose.pose.orientation.x = 0.0;
+    m.pose.pose.orientation.y = 0.0;
+    m.pose.pose.orientation.z = 0.5;
+    m.pose.pose.orientation.w = 0.75;
+    for (std::size_t i = 0; i < 36; ++i) {
+        m.pose.covariance[i] = (i % 7 == 0) ? 0.01 : 0.0;
+        m.twist.covariance[i] = (i % 7 == 0) ? 0.02 : 0.0;
+    }
+    m.twist.twist.linear.x = 0.3;
+    m.twist.twist.linear.y = 0.0;
+    m.twist.twist.linear.z = 0.0;
+    m.twist.twist.angular.x = 0.0;
+    m.twist.twist.angular.y = 0.0;
+    m.twist.twist.angular.z = -0.125;
+    return ok;
 }
 
 inline bool fill_sample(diagnostic_msgs::msg::DiagnosticArray& m) {

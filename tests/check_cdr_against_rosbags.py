@@ -72,6 +72,20 @@ def lyrical_samples():
             values=[KeyValue(key="uptime_s", value="3600"), KeyValue(key="free_heap", value="9120"),
                     KeyValue(key="led", value="on")])],
     )
+    Point = T["geometry_msgs/msg/Point"]
+    diag6 = np.array([0.01 if i % 7 == 0 else 0.0 for i in range(36)], dtype=np.float64)
+    odometry = T["nav_msgs/msg/Odometry"](
+        header=Header(stamp=Time(sec=40, nanosec=250000000), frame_id="odom"),
+        child_frame_id="base_link",
+        pose=T["geometry_msgs/msg/PoseWithCovariance"](
+            pose=T["geometry_msgs/msg/Pose"](position=Point(x=1.25, y=-0.5, z=0.0),
+                                             orientation=Quaternion(x=0.0, y=0.0, z=0.5, w=0.75)),
+            covariance=diag6),
+        twist=T["geometry_msgs/msg/TwistWithCovariance"](
+            twist=T["geometry_msgs/msg/Twist"](linear=Vector3(x=0.3, y=0.0, z=0.0),
+                                               angular=Vector3(x=0.0, y=0.0, z=-0.125)),
+            covariance=diag6 * 2.0),
+    )
     boolean = T["std_msgs/msg/Bool"](data=True)
     return store, {
         "diagnostics": (diagnostics, "diagnostic_msgs/msg/DiagnosticArray"),
@@ -79,6 +93,7 @@ def lyrical_samples():
         "imu": (imu, "sensor_msgs/msg/Imu"),
         "joint_state": (joint_state, "sensor_msgs/msg/JointState"),
         "twist": (twist, "geometry_msgs/msg/Twist"),
+        "odometry": (odometry, "nav_msgs/msg/Odometry"),
     }
 
 

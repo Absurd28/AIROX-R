@@ -8,7 +8,8 @@
 #   1. disarmed, a /cmd_vel is refused, logged, and the rover does not move
 #   2. arming with a signed token is allowed and logged
 #   3. a 5 m/s command is refused (outside-envelope) and the rover does not move
-#   4. 2 s at 0.3 m/s moves the rover 0.4-0.8 m with less than 10 degrees of yaw
+#   4. 2 s at 0.3 m/s moves the rover 0.4-0.8 m with less than 10 degrees of yaw,
+#      and the base's /odom agrees with MuJoCo to within 0.1 m
 #   5. when commands stop, the wheels stop within 0.5 s (deadman)
 #   6. angular.z turns it
 #   7. a starved control loop trips the watchdog: the wheels stop, the base
@@ -83,6 +84,7 @@ fail() {
 }
 
 pose() { "$PY" "$AIROXR_REPO/sim/sim_pose.py" --connect "$LOCATOR"; }
+odom() { "$PY" "$AIROXR_REPO/tests/integration/odom_pose.py" --connect "$LOCATOR"; }
 # moved "x0 y0 yaw0" "x1 y1 yaw1" -> forward distance along the start heading
 moved() { "$PY" -c 'import math,sys
 a=list(map(float,sys.argv[1].split())); b=list(map(float,sys.argv[2].split()))
@@ -205,15 +207,20 @@ say "   refused and logged; moved $d m"
 
 say "4. 2 s at 0.3 m/s"
 p3="$(pose)"
+o3="$(odom)" || fail "no /odom from base_controller"
 teleop drive 0.3 0 2 || fail "teleop drive"
 t_end="$(date +%s.%N)"
 sleep 0.7
 p4="$(pose)"
+o4="$(odom)" || fail "no /odom from base_controller"
 fwd="$(moved "$p3" "$p4")"
 yaw="$(dyaw "$p3" "$p4")"
-say "   moved $fwd m forward, yaw $yaw deg"
+ofwd="$(moved "$o3" "$o4")"
+say "   moved $fwd m forward, yaw $yaw deg; /odom says $ofwd m"
 between "$fwd" 0.4 0.8 || fail "moved $fwd m, expected 0.4-0.8 m"
 lt "$yaw" 10 || fail "yawed $yaw degrees"
+lt "$("$PY" -c 'import sys; print(float(sys.argv[1]) - float(sys.argv[2]))' "$ofwd" "$fwd")" 0.1 \
+    || fail "/odom says $ofwd m, MuJoCo says $fwd m"
 
 say "5. deadman: stopped within 0.5 s of the last command"
 sleep 0.8

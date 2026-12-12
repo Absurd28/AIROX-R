@@ -60,7 +60,7 @@ class Transport {
 class LoopbackTransport final : public Transport {
   public:
     static constexpr std::size_t kMaxSubscriptions = 8;
-    static constexpr std::size_t kMaxTokens = 8;
+    static constexpr std::size_t kMaxTokens = 16;  // as ZenohTransport
     static constexpr std::size_t kMaxKey = 383;
 
     Status<TransportError> publish(const char* key, Span<const std::uint8_t> payload,
