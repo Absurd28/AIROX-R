@@ -196,6 +196,8 @@ for k in $fw_kernels; do
     echo "$v" | grep -q raspi-realtime || fw_bad=1
 done
 check "every kernel on the boot partition is the real-time one" '[ -n "$fw_kernels" ] && [ "$fw_bad" = 0 ]'
+check "current/ has the Pi 5 device tree, cmdline.txt and the initrd" \
+    '[ -f "$MNT/boot/firmware/current/bcm2712-rpi-5-b.dtb" ] && [ -s "$MNT/boot/firmware/current/cmdline.txt" ] && [ -s "$MNT/boot/firmware/current/initrd.img" ]'
 if [ "$fw_bad" != 0 ]; then
     # What should have put the new kernel on the boot partition.
     for d in etc/kernel/postinst.d etc/initramfs/post-update.d; do

@@ -92,7 +92,7 @@ else
     airoxr_build_base "tcp/$AIROXR_GUEST_HOST:$PORT" "$(cat "$LOGS/operator.pub")" "$LOGS/base-build.log"
 fi
 
-say "starting $IMAGE with rmw_zenohd"
+say "starting $IMAGE"
 docker run -d --name "$NAME" --network host "$IMAGE" sleep infinity > /dev/null
 docker exec "$NAME" bash -c "apt-get update -qq && apt-get install -y -qq ros-lyrical-rmw-zenoh-cpp" \
     > "$LOGS/apt.log" 2>&1 || { tail -30 "$LOGS/apt.log"; exit 1; }

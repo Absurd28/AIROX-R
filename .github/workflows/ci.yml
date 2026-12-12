@@ -112,6 +112,9 @@ jobs:
           cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
           cmake --build --preset edge-host --target teleop_cli base_controller
       - name: Build the image and run the checks in QEMU
+        env:
+          # The first boot took 1185 s and 2820 s in two runs (software emulation).
+          AIROXR_EDGE_BUILD_TIMEOUT: "7200"
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/edge_vm.sh --build
       - name: ROS 2 drives the rover through the Edge guest
         run: |
