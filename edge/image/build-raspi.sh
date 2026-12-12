@@ -178,6 +178,17 @@ for k in $fw_kernels; do
     echo "$v" | grep -q raspi-realtime || fw_bad=1
 done
 check "every kernel on the boot partition is the real-time one" '[ -n "$fw_kernels" ] && [ "$fw_bad" = 0 ]'
+if [ "$fw_bad" != 0 ]; then
+    # What should have put the new kernel on the boot partition.
+    for d in etc/kernel/postinst.d etc/initramfs/post-update.d; do
+        for h in "$MNT/$d"/*; do
+            [ -e "$h" ] || continue
+            say "   hook /$d/${h##*/} ($(chroot "$MNT" dpkg -S "/$d/${h##*/}" 2>/dev/null | cut -d: -f1 || echo none))"
+        done
+    done
+    grep -a -i -E "flash-kernel|piboot|firmware|tryboot|boot/firmware|skipping|not a|unsupported|machine" \
+        "$EDGE_DL/raspi-chroot.log" | head -30 | sed 's/^/build-raspi:    log: /'
+fi
 check "the services are enabled" \
     '[ "$(systemctl --root="$MNT" is-enabled airoxr-zenohd airoxr-base-controller airoxr-operator-key | tr "\n" " ")" = "enabled enabled enabled " ]'
 check "the airoxr user exists" 'grep -q "^airoxr:" "$MNT/etc/passwd"'
