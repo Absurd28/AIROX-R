@@ -87,7 +87,7 @@ jobs:
           exit $rc
       - name: Drive to the charger by text, with the model (and with it killed)
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/assistant_drive.sh --real build/edge-host
-      - name: By voice, network off - 10 spoken commands and 10 spoken traps
+      - name: By voice, network off - 20 spoken commands and 10 spoken traps
         run: |
           AIROXR_TTS_PYTHON=~/airoxr-voice-venv/bin/python unshare -rn bash -c \
               'ip link set lo up && python tests/assistant/voice_suite.py --start --offline --report voice-suite.json'

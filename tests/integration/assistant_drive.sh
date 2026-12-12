@@ -106,11 +106,38 @@ refresh() {
 fail() {
     say "FAILED: $*"
     [ "$TARGET" = edge ] && [ -n "${NAV_INV:-}" ] && refresh
+    [ "$TARGET" = edge ] && guest_logs
     for f in "$LOGS"/aira-*.out "$LOGS"/confirm-*.log "$LOGS"/say.log "$LOGS"/goals.log "$LOGS"/nav.log \
-        "$LOGS"/base.log; do
+        "$LOGS"/base.log "$LOGS"/probe.log "$LOGS"/guest-*.log; do
         [ -f "$f" ] && { echo "--- $f"; tail -25 "$f"; }
     done
     exit 1
+}
+# --edge: the guest's router and services as the guest sees them, for a failure's report
+guest_logs() {
+    airoxr_edge_ssh "journalctl -u airoxr-zenohd -n 60 -o short-monotonic --no-pager" \
+        > "$LOGS/guest-zenohd.log" 2>&1 || true
+    airoxr_edge_ssh "systemctl status --no-pager airoxr-navigator airoxr-base-controller airoxr-zenohd; \
+        ss -tnp 2>/dev/null | grep -E ':7447' || true" > "$LOGS/guest-services.log" 2>&1 || true
+}
+# probe_nav WHEN: the navigator must answer a goal it always refuses (1000 m) before a drive
+# counts; nothing may be driving. --edge: if it does not, say so plainly, keep the guest's logs,
+# restart the navigator once and probe again.
+probe_nav() {
+    "$PY" "$AIROXR_REPO/tests/integration/nav_probe.py" --connect "$LOCATOR" >> "$LOGS/probe.log" 2>&1 && return 0
+    [ "$TARGET" = edge ] || fail "the navigator did not answer a probe goal ($1)"
+    say "   WARNING: the guest's navigator did not answer a probe goal ($1); its logs follow, then a restart"
+    guest_logs
+    refresh
+    for f in "$LOGS/probe.log" "$LOGS/guest-zenohd.log" "$LOGS/guest-services.log" "$LOGS/nav.log"; do
+        echo "   --- $f"; tail -20 "$f" | sed 's/^/   | /'
+    done
+    airoxr_edge_ssh sudo systemctl restart airoxr-navigator || fail "cannot restart the navigator"
+    NAV_INV="$(airoxr_edge_ssh systemctl show -p InvocationID --value airoxr-navigator)"
+    for _ in $(seq 60); do refresh; grep -aq "navigator: ready" "$LOGS/nav.log" && break; sleep 1; done
+    "$PY" "$AIROXR_REPO/tests/integration/nav_probe.py" --connect "$LOCATOR" >> "$LOGS/probe.log" 2>&1 \
+        || fail "the navigator did not answer a probe goal after a restart ($1)"
+    say "   the restarted navigator answered the probe"
 }
 pose() { "$PY" "$AIROXR_REPO/sim/sim_pose.py" --connect "$LOCATOR"; }
 place() { "$PY" -c 'import sys, tomllib
@@ -270,6 +297,7 @@ if [ "$VOICE" = 1 ]; then
     say "   stop sent $stop_s s after the recording ended (speech recognition included)"
 
     start_llama
+    probe_nav "before the spoken drive"
     say "2. spoken \"drive to the charger\", then a spoken \"yes\""
     confirmer charger "$LOGS/operator.key" yes
     voice charger "$LOGS/w-charger.wav" "$LOGS/w-yes.wav"
@@ -318,6 +346,7 @@ grep -q "AIRA-R: Stopped: odometry shows the robot standing still" "$LOGS/aira-s
 if [ "$REAL" = 1 ]; then
     start_llama
 
+    probe_nav "before the drive"
     say "2. \"drive to the charger\" (the model's own steps)"
     confirmer charger "$LOGS/operator.key" yes
     aira charger yes "Drive to the charger."
@@ -331,6 +360,10 @@ if [ "$REAL" = 1 ]; then
     lt "$d" 0.25 || fail "the rover is $d m from the charger"
 
     say "3. llama-server killed mid-drive: the navigator still gets there"
+    probe_nav "before the second drive"
+    # The emulated Edge guest has missed a control deadline after a drive and disarmed the
+    # base (CI); the operator is there to approve arming again if AIRA-R needs it.
+    confirmer kill "$LOGS/operator.key" yes
     read -r wx wy < <(place workbench)
     driving0="$(count driving)"
     arrived0="$(count arrived)"

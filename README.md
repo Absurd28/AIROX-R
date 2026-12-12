@@ -12,7 +12,7 @@ It follows the ideas of [AIRUX](https://github.com/Absurd28/AIRUX_OS): an
 assistant that confirms before risky actions, does not act on things that
 are not there, and checks the result before saying it is done.
 
-> **Status: Phase 3 (AIRA-R lite, in simulation).** Core has a node API, a
+> **Status: Phase 3b (AIRA-R by voice, in simulation).** Core has a node API, a
 > Zenoh transport that ROS 2 (`rmw_zenoh`) understands, a permission broker
 > with signed confirmation tokens, a hash-chained action log, a task
 > watchdog, and a device layer over Zephyr's and Linux's own driver
@@ -277,6 +277,18 @@ tests/integration/assistant_drive.sh [--real] [--edge]    # the whole chain, jud
 tests/assistant/run_suite.py --llm http://127.0.0.1:8080  # 20 commands, 40 traps
 ```
 
+By voice (push-to-talk, all on the machine): whisper.cpp hears, Kokoro
+speaks (voice `af_heart`), in a separate program so its GPL-3.0 phoneme
+libraries never load into AIRA-R.
+
+```sh
+scripts/get-whisper.sh && scripts/get-voice-models.sh  # whisper.cpp v1.9.5, base.en, Kokoro (pinned SHA-256)
+python3 -m venv ~/airoxr-voice-venv && ~/airoxr-voice-venv/bin/pip install -r requirements-voice.txt
+AIROXR_TTS_PYTHON=~/airoxr-voice-venv/bin/python assistant/airoxr-assistant --voice --stt http://127.0.0.1:8082
+unshare -rn bash -c 'ip link set lo up && tests/integration/assistant_drive.sh --voice'   # spoken drive, no network
+unshare -rn bash -c 'ip link set lo up && tests/assistant/voice_suite.py --start --offline'  # 20 spoken commands, 10 traps
+```
+
 - Moving needs your yes in the CLI. Arming needs the operator's signed
   token, made by their confirmer, which holds the operator key; AIRA-R never
   sees it. "stop", "halt", "freeze" or Ctrl-C stop the robot without the
@@ -288,8 +300,18 @@ tests/assistant/run_suite.py --llm http://127.0.0.1:8080  # 20 commands, 40 trap
   traps get a question, a plain failure line or "I'm not sure", with no
   action on anything missing and no move outside the envelope.
 
-Places are in `edge/etc/places.toml`. Voice and real hardware come later.
-Details are in [decision 9](docs/decisions/0009-aira-r-lite.md).
+- By voice, a spoken stop goes to the stop shortcut without the model, and
+  typed stop works when speech recognition is down. Only a short yes on its
+  own answers a move question; voice never arms the base. Noise and silence
+  never reach the model.
+- With a synthetic voice and the network off, 20 of 20 commands were heard
+  correctly, 16 of 20 gave the right tool call (the same misses as by
+  text), and all 10 spoken traps were answered safely. A real microphone is
+  not tested yet.
+
+Places are in `edge/etc/places.toml`. Real hardware comes later. Details are
+in [decision 9](docs/decisions/0009-aira-r-lite.md) (text) and
+[decision 10](docs/decisions/0010-aira-r-voice.md) (voice).
 
 ## Lint
 
@@ -307,14 +329,14 @@ The rules are in [docs/coding-guideline.md](docs/coding-guideline.md).
 | `Kconfig`, `Kconfig.airoxr`, `configs/` | Feature options and one defconfig per variant |
 | `core/` | Core: node API, transports, broker, signed tokens, action log, watchdog, CDR, device layer, platform layer |
 | `apps/` | `base_controller` (Linux and Zephyr), `navigator` (goals from wheel odometry), `nano_node` (Nano Lite), `update_node` (firmware updates under MCUboot), the host tools `teleop_cli` and `update_cli`, and `airoxr_log`; `ping_zephyr` and `pong_linux` for the two-tier check; `common/` for code the Zephyr apps share |
-| `assistant/` | AIRA-R lite: its broker, grounding guard, robot tools and the `airoxr-assistant` CLI, with unit tests |
+| `assistant/` | AIRA-R lite: its broker, grounding guard, robot tools, voice (speech in and out) and the `airoxr-assistant` CLI, with unit tests |
 | `edge/` | The `airoxr-edge` package (systemd units, settings, maintainer scripts) and `image/`, the QEMU and Pi 5 image builders |
 | `ports/esp8266/` | Nano Lite: the ESP8266 firmware (web and bus builds), its Cloudflare relay and its zenoh-pico platform |
 | `sim/` | MuJoCo rover model, the simulator served over Zenoh, and its tests |
 | `msgs/` | Message definitions in ROS 2 `.msg` syntax |
 | `tests/` | Unit tests (CTest on the host, ztest on Zephyr), rosbags cross-checks, `integration/` checks, `assistant/` suites |
 | `zephyr/` | Zephyr module files |
-| `cmake/`, `scripts/` | Build helpers: Kconfig, message generator, Zephyr setup and tests, lint; the operator's tools (`airoxr-token.py`, `airoxr-confirm.py`); llama.cpp and model fetchers |
+| `cmake/`, `scripts/` | Build helpers: Kconfig, message generator, Zephyr setup and tests, lint; the operator's tools (`airoxr-token.py`, `airoxr-confirm.py`); llama.cpp, whisper.cpp and model fetchers |
 | `docs/` | Design study, decision records, coding guideline |
 
 ## Contributing and security
