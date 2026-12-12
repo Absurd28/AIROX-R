@@ -12,7 +12,7 @@ It follows the ideas of [AIRUX](https://github.com/Absurd28/AIRUX_OS): an
 assistant that confirms before risky actions, does not act on things that
 are not there, and checks the result before saying it is done.
 
-> **Status: Phase 2c (the ESP32-S3 Nano, emulated).** Core has a node API, a
+> **Status: Phase 2d (the Edge image, emulated).** Core has a node API, a
 > Zenoh transport that ROS 2 (`rmw_zenoh`) understands, a permission broker
 > with signed confirmation tokens, a hash-chained action log, a task
 > watchdog, and a device layer over Zephyr's and Linux's own driver
@@ -20,9 +20,12 @@ are not there, and checks the result before saying it is done.
 > from an emulated Cortex-M3 or from an emulated ESP32-S3 (QEMU), and stock
 > ROS 2 tools drive it too. The emulated S3 also takes signed firmware
 > updates over the bus, and MCUboot rolls back an image that fails its
-> self-test. Nano Lite, an ESP8266, joins the same bus. It is the only real
-> board so far, and nothing has run on a real robot. AIROX-R is not
-> certified for any safety use.
+> self-test. The Edge image (Ubuntu 26.04 with the PREEMPT_RT kernel) boots
+> in QEMU's arm64 machine with the base controller as a hardened systemd
+> service and its action log kept on disk; a Raspberry Pi 5 image is built
+> but has not been booted. Nano Lite, an ESP8266, joins the same bus. It is
+> the only real board so far, and nothing has run on a real robot. AIROX-R
+> is not certified for any safety use.
 
 ## Variants
 
@@ -62,7 +65,8 @@ configuration and run the tests on your machine. They include a check that
 the CDR bytes Core produces are identical to those of
 [rosbags](https://gitlab.com/ternaris/rosbags), an independent ROS 2
 implementation. Zephyr boards are built with west: see
-[Zephyr](#zephyr) and [The ESP32-S3 Nano, emulated](#the-esp32-s3-nano-emulated).
+[Zephyr](#zephyr) and [The ESP32-S3 Nano, emulated](#the-esp32-s3-nano-emulated). The Edge
+image is in [The Edge image, emulated](#the-edge-image-emulated).
 
 Edge, Server and Air builds include the Zenoh transport: configuring fetches
 zenoh-pico 1.10.2 (checked against a pinned SHA-256). Its test,
@@ -219,6 +223,41 @@ does not cover (Wi-Fi, PWM, encoders, GPIO input, real-time timing), and the
 workarounds, are in
 [decision 7](docs/decisions/0007-esp32s3-emulated.md).
 
+## The Edge image, emulated
+
+AIROX-R Edge is the robot computer: Ubuntu 26.04 LTS with the real-time
+kernel (`linux-image-realtime`, PREEMPT_RT), and the `airoxr-edge` package.
+The package holds base_controller, the Zenoh router, and the tools
+`airoxr-teleop`, `airoxr-update` and `airoxr-log`. base_controller runs as
+the `airoxr` user with `SCHED_FIFO` priority 50 under systemd's hardening.
+Every action the broker logs is written to `/var/lib/airoxr/actions.log`,
+hash-chained and synced before the action runs, and checked at each start.
+
+There is no Pi 5 yet, so the image runs in QEMU's arm64 `virt` machine with
+software emulation. Building it needs no root.
+
+```sh
+scripts/get-aarch64-toolchain.sh          # arm64 cross-compiler (apt or unpacked into ~/.cache)
+scripts/get-zenohd.sh --aarch64           # zenohd 1.10.2 for arm64 (pinned SHA-256)
+cmake --preset edge-arm64 -B ~/.cache/airoxr-edge/build
+cmake --build ~/.cache/airoxr-edge/build --target package all
+tests/edge/check_package.sh ~/.cache/airoxr-edge/build/airoxr-edge_*_arm64.deb
+tests/integration/edge_vm.sh --build      # build the image, then check it in QEMU
+tests/integration/ros2_teleop.sh --edge   # ROS 2 Lyrical drives the rover through the guest
+sudo edge/image/build-raspi.sh --deb ...  # the Pi 5 image (root; built and checked, not booted)
+airoxr-log verify /var/lib/airoxr/actions.log.1 /var/lib/airoxr/actions.log   # on a robot
+```
+
+`edge/image/build-qemu.sh` starts from Ubuntu's arm64 cloud image (pinned
+SHA-256). On the first boot, cloud-init installs the real-time kernel and the
+package, writes the operator key and powers down. The Pi 5 image starts from
+Ubuntu's 26.04.1 raspi image. Its real-time raspi kernel is placed on the A/B
+boot partition, and the operator key is read from `airoxr-operator.pub` on
+the boot partition at first boot. Keys are never kept in this repository.
+Latency is not measured: under emulation, timing numbers would describe QEMU,
+not the kernel. Details are in
+[decision 8](docs/decisions/0008-edge-image-emulated.md).
+
 ## Lint
 
 ```sh
@@ -234,7 +273,8 @@ The rules are in [docs/coding-guideline.md](docs/coding-guideline.md).
 | --- | --- |
 | `Kconfig`, `Kconfig.airoxr`, `configs/` | Feature options and one defconfig per variant |
 | `core/` | Core: node API, transports, broker, signed tokens, action log, watchdog, CDR, device layer, platform layer |
-| `apps/` | `base_controller` (Linux and Zephyr), `nano_node` (Nano Lite), `update_node` (firmware updates under MCUboot), and the host tools `teleop_cli` and `update_cli`; `ping_zephyr` and `pong_linux` for the two-tier check; `common/` for code the Zephyr apps share |
+| `apps/` | `base_controller` (Linux and Zephyr), `nano_node` (Nano Lite), `update_node` (firmware updates under MCUboot), the host tools `teleop_cli` and `update_cli`, and `airoxr_log`; `ping_zephyr` and `pong_linux` for the two-tier check; `common/` for code the Zephyr apps share |
+| `edge/` | The `airoxr-edge` package (systemd units, settings, maintainer scripts) and `image/`, the QEMU and Pi 5 image builders |
 | `ports/esp8266/` | Nano Lite: the ESP8266 firmware (web and bus builds), its Cloudflare relay and its zenoh-pico platform |
 | `sim/` | MuJoCo rover model, the simulator served over Zenoh, and its tests |
 | `msgs/` | Message definitions in ROS 2 `.msg` syntax |
