@@ -82,6 +82,19 @@ loopback; each run first proved there was no route off the machine.
     "char jar" was asked about ("Did you mean charger?");
   - speech recognition 2.1 s on average (CPU, 4 threads); a spoken stop
     with no model 1.8 s.
+- **CI** (bc6fdca; CI run 49041559143, Assistant run 49041559129), 17/17
+  jobs green:
+  - spoken suite with the network off: transcripts 20/20, commands 17/20,
+    traps 10/10; spoken drive 4/4 (0.0499 m; spoken stop 1.76 s);
+  - Edge check 9, the spoken drive through the arm64 guest: 4/4, 0.0471 m
+    from the charger by ground truth, spoken stop 1.71 s; check 8 (text)
+    4/4, 0.0466 m; the navigator answered every probe without a restart.
+- **Edge check 8 failed twice on 83bdd1e** before the probe: a missed
+  control deadline in the emulated guest disarmed the base after the first
+  drive (step 3 then had no armed base and no confirmer; it now has one),
+  and ten resent goals never reached the guest's navigator. The cause of
+  the lost goals is not known; the probe now catches it before a drive and
+  keeps the guest's logs.
 - **What the first three suite runs found:**
   1. Ten picked commands gave 7/10. All three misses were the model's own
      text misses, heard word for word, so the suite now speaks all 20
