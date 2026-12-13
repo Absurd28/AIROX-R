@@ -1,0 +1,5 @@
+# The fleet server (fleet/, scripts/airoxr-fleet.py): signed releases with TUF.
+tuf==7.0.1
+securesystemslib==1.6.0
+cryptography==51.0.1
+urllib3==2.8.0

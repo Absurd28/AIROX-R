@@ -240,3 +240,92 @@ airoxr_edge_stop() {
     kill "$AIROXR_EDGE_PID" 2>/dev/null || true
     AIROXR_EDGE_PID=""
 }
+
+# --- The ESP32-S3 rover under MCUboot -----------------------------------------
+# apps/base_controller with CONFIG_AIROXR_BASE_UPDATES (updates.conf), for
+# s3_rover_update.sh and fleet_rollout.sh.
+
+# airoxr_s3_build_rover DIR VERSION SIGNING_KEY OPERATOR_KEY LOG [-D...]
+# Sysbuild: DIR/base_controller/zephyr/zephyr.signed.bin is the update image,
+# DIR/base_controller/zephyr/flash_image.bin is MCUboot plus this image (the
+# factory flash). The board's router is its UART1, its clock the bus.
+airoxr_s3_build_rover() {
+    local dir="$1" v="$2" key="$3" op="$4" log="$5" src
+    shift 5
+    src="$(airoxr_src)"
+    (cd "$AIROXR_WS" && west build --pristine always --sysbuild \
+        -b esp32s3_devkitc/esp32s3/procpu/qemu -d "$dir" "$src/apps/base_controller" -- \
+        -Dbase_controller_EXTRA_CONF_FILE=updates.conf \
+        -DSB_CONF_FILE="$src/apps/base_controller/sysbuild-updates.conf" \
+        -DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="\"$key\"" \
+        -DCONFIG_AIROXR_UPDATE_VERSION="\"$v\"" \
+        -DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION="\"$v+0\"" \
+        -DCONFIG_AIROXR_BASE_OPERATOR_KEY="\"$op\"" \
+        -DCONFIG_AIROXR_REQUIRE_PHYSICAL_ARM=n "$@") > "$log" 2>&1 || {
+        tail -60 "$log"
+        return 1
+    }
+    grep -q "^CONFIG_AIROXR_BASE_UPDATES=y" "$dir/base_controller/zephyr/.config" || {
+        echo "lib: $dir was built without CONFIG_AIROXR_BASE_UPDATES"
+        return 1
+    }
+}
+
+# airoxr_s3_rover_board FLASH DIR CONNECT  (run it in the background)
+# The rover's power supply. Each power-on is a fresh QEMU process on the same
+# flash file: Espressif's QEMU does not boot an app whose flash layout changed
+# after a reset inside one process (see ota_rollback.sh). When the board says
+# "base_controller: restarting", it is powered off and on again; MCUboot then
+# swaps, tests or reverts on its own, as on a chip. UART1 gets a new pty each
+# time, so a serial router runs per boot (DIR/serial-N.log), linked to the
+# robot's own router at CONNECT, which stays up for everything else. Console:
+# DIR/board-N.log. The board starts once the serial router is listening.
+airoxr_s3_rover_board() {
+    local flash="$1" dir="$2" connect="$3" n=0 log mon pty qpid zpid
+    local qemu="$ESPRESSIF_QEMU_PATH/qemu-system-xtensa"
+    trap '[ -n "${qpid:-}" ] && kill -- "-$qpid" 2>/dev/null; [ -n "${zpid:-}" ] && kill "$zpid" 2>/dev/null; exit 0' TERM INT
+    while :; do
+        n=$((n + 1))
+        log="$dir/board-$n.log"
+        mon="$dir/qemu-mon.sock"
+        rm -f "$mon"
+        setsid "$qemu" -nographic -machine esp32s3 -drive "file=$flash,if=mtd,format=raw" -S \
+            -monitor "unix:$mon,server,nowait" -serial mon:stdio -serial pty < /dev/null > "$log" 2>&1 &
+        qpid=$!
+        pty=""
+        for _ in $(seq 100); do
+            pty="$(grep -aEo "/dev/pts/[0-9]+ \(label serial1\)" "$log" | head -1 | cut -d' ' -f1 || true)"
+            [ -n "$pty" ] && [ -S "$mon" ] && break
+            sleep 0.1
+        done
+        [ -n "$pty" ] || { echo "lib: QEMU gave UART1 no pty (boot $n)" >> "$log"; return 1; }
+        "$AIROXR_ZENOHD_SERIAL" --listen "serial/$pty#baudrate=$AIROXR_S3_BAUD" --connect "$connect" \
+            --no-multicast-scouting --cfg 'scouting/gossip/enabled:false' > "$dir/serial-$n.log" 2>&1 &
+        zpid=$!
+        airoxr_s3_wait_router "$dir/serial-$n.log" >> "$log" || return 1
+        python3 -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+s.sendall(b"cont\n")
+s.close()' "$mon"
+        while kill -0 "$qpid" 2>/dev/null; do
+            grep -aq "base_controller: restarting" "$log" && break
+            sleep 0.2
+        done
+        kill -- "-$qpid" 2>/dev/null || true
+        kill "$zpid" 2>/dev/null || true
+        wait "$qpid" "$zpid" 2>/dev/null || true
+        qpid=""
+        zpid=""
+    done
+}
+
+# airoxr_s3_console DIR PATTERN COUNT SECONDS: the rover's console (all boots)
+# has shown PATTERN at least COUNT times.
+airoxr_s3_console() {
+    for _ in $(seq $(($4 * 5))); do
+        [ "$(cat "$1"/board-*.log 2>/dev/null | grep -ac -- "$2" || true)" -ge "$3" ] && return 0
+        sleep 0.2
+    done
+    return 1
+}

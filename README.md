@@ -12,7 +12,7 @@ It follows the ideas of [AIRUX](https://github.com/Absurd28/AIRUX_OS): an
 assistant that confirms before risky actions, does not act on things that
 are not there, and checks the result before saying it is done.
 
-> **Status: Phase 3b (AIRA-R by voice, in simulation).** Core has a node API, a
+> **Status: Phase 4 (server and fleet, in simulation).** Core has a node API, a
 > Zenoh transport that ROS 2 (`rmw_zenoh`) understands, a permission broker
 > with signed confirmation tokens, a hash-chained action log, a task
 > watchdog, and a device layer over Zephyr's and Linux's own driver
@@ -27,7 +27,10 @@ are not there, and checks the result before saying it is done.
 > wheel odometry, and AIRA-R lite, a small local model behind a permission
 > broker and grounding guard, drives it by text: "drive to the charger" asks
 > you, gets the operator's signed arming, and reads the result back before
-> saying it is done. Nano Lite, an ESP8266, joins the same bus. It is
+> saying it is done. A fleet server rolls signed releases (TUF) out to a
+> Linux rover and an emulated ESP32-S3 rover, canary first, and halts a
+> rollout when a robot's new firmware fails its self-test or its health
+> checks. Nano Lite, an ESP8266, joins the same bus. It is
 > the only real board so far, and nothing has run on a real robot. AIROX-R
 > is not certified for any safety use.
 
@@ -328,7 +331,8 @@ The rules are in [docs/coding-guideline.md](docs/coding-guideline.md).
 | --- | --- |
 | `Kconfig`, `Kconfig.airoxr`, `configs/` | Feature options and one defconfig per variant |
 | `core/` | Core: node API, transports, broker, signed tokens, action log, watchdog, CDR, device layer, platform layer |
-| `apps/` | `base_controller` (Linux and Zephyr), `navigator` (goals from wheel odometry), `nano_node` (Nano Lite), `update_node` (firmware updates under MCUboot), the host tools `teleop_cli` and `update_cli`, and `airoxr_log`; `ping_zephyr` and `pong_linux` for the two-tier check; `common/` for code the Zephyr apps share |
+| `apps/` | `base_controller` (Linux and Zephyr; on the S3 it can take its own updates under MCUboot), `navigator` (goals from wheel odometry), `nano_node` (Nano Lite), `update_node` (firmware updates under MCUboot), `update_agent` (the Linux rover's A/B updates), the host tools `teleop_cli` and `update_cli`, and `airoxr_log`; `ping_zephyr` and `pong_linux` for the two-tier check; `common/` for code the apps share (the updater among it) |
+| `fleet/` | The fleet server: TUF releases, staged rollouts with health checks, the fleet action log, with unit tests (`scripts/airoxr-fleet.py`) |
 | `assistant/` | AIRA-R lite: its broker, grounding guard, robot tools, voice (speech in and out) and the `airoxr-assistant` CLI, with unit tests |
 | `edge/` | The `airoxr-edge` package (systemd units, settings, maintainer scripts) and `image/`, the QEMU and Pi 5 image builders |
 | `ports/esp8266/` | Nano Lite: the ESP8266 firmware (web and bus builds), its Cloudflare relay and its zenoh-pico platform |
@@ -336,7 +340,7 @@ The rules are in [docs/coding-guideline.md](docs/coding-guideline.md).
 | `msgs/` | Message definitions in ROS 2 `.msg` syntax |
 | `tests/` | Unit tests (CTest on the host, ztest on Zephyr), rosbags cross-checks, `integration/` checks, `assistant/` suites |
 | `zephyr/` | Zephyr module files |
-| `cmake/`, `scripts/` | Build helpers: Kconfig, message generator, Zephyr setup and tests, lint; the operator's tools (`airoxr-token.py`, `airoxr-confirm.py`); llama.cpp, whisper.cpp and model fetchers |
+| `cmake/`, `scripts/` | Build helpers: Kconfig, message generator, Zephyr setup and tests, lint; the operator's tools (`airoxr-token.py`, `airoxr-confirm.py`), `airoxr-fleet.py`, `build-linux-image.sh`; llama.cpp, whisper.cpp and model fetchers |
 | `docs/` | Design study, decision records, coding guideline |
 
 ## Contributing and security

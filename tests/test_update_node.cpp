@@ -9,7 +9,6 @@
 #include <optional>
 #include <vector>
 
-#include "../apps/update_node/src/updater.hpp"
 #include "airoxr/broker.hpp"
 #include "airoxr/crypto.hpp"
 #include "airoxr/node.hpp"
@@ -18,6 +17,7 @@
 #include "airoxr/transport.hpp"
 #include "check.hpp"
 #include "crypto_helpers.hpp"
+#include "updater.hpp"
 
 using namespace airoxr;
 using airoxr::test::kSecond;

@@ -11,8 +11,12 @@ and replies on /confirm/reply. Anything else gets a refusal: "declined",
 "timeout" (no answer within --prompt-timeout) or "not-allowed".
 
   airoxr-confirm.py --key operator.key --key-id 1 [--connect tcp/127.0.0.1:7447]
-                    [--allow base/arm ...] [--ttl 60] [--prompt-timeout 30]
-                    [--answer yes|no] [--count N]
+                    [--allow base/arm ...] [--target T ...] [--ttl 60]
+                    [--prompt-timeout 30] [--answer yes|no] [--count N]
+
+--target limits signing to those targets (repeatable): for a fleet rollout,
+"--allow update/install --target <SHA-256> ..." signs installs of exactly the
+release's images and nothing else, however often the fleet server asks.
 
 --answer answers every request without asking (tests only). --count stops
 after N requests. Needs PyNaCl, eclipse-zenoh and rosbags.
@@ -48,14 +52,17 @@ TOKEN = _token_module()
 
 
 def decide(request, answer: str | None, allowed: tuple[str, ...], seed: bytes, key_id: int,
-           ttl_s: float, now_ns: int) -> tuple[bool, str, bytes | None]:
+           ttl_s: float, now_ns: int,
+           targets: tuple[str, ...] | None = None) -> tuple[bool, str, bytes | None]:
     """(approved, reason, SignedConfirmation CDR or None) for one request.
 
     answer is "yes", "no", or None (no answer in time). A token is signed only
-    for an allowed action, after a yes, for exactly the requested action and
-    target.
+    for an allowed action (and, if targets is given, one of those targets),
+    after a yes, for exactly the requested action and target.
     """
     if request.action not in allowed:
+        return False, "not-allowed", None
+    if targets is not None and request.target not in targets:
         return False, "not-allowed", None
     if answer is None:
         return False, "timeout", None
@@ -93,18 +100,23 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--connect", default="tcp/127.0.0.1:7447")
     p.add_argument("--allow", action="append", help="an action this confirmer may sign "
                    f"(repeatable; default: {', '.join(DEFAULT_ALLOW)})")
+    p.add_argument("--target", action="append", help="a target this confirmer may sign "
+                   "(repeatable; default: any)")
     p.add_argument("--ttl", type=float, default=60.0)
     p.add_argument("--prompt-timeout", type=float, default=30.0)
     p.add_argument("--answer", choices=("yes", "no"), help="answer every request (tests only)")
     p.add_argument("--count", type=int, default=0, help="stop after N requests (0: never)")
     args = p.parse_args(argv)
     allowed = tuple(args.allow) if args.allow else DEFAULT_ALLOW
+    targets = tuple(args.target) if args.target else None
     seed = TOKEN.read_seed(args.key)
 
     bus = Bus(args.connect)
     requests: queue.Queue = queue.Queue()
     bus.subscribe("/confirm/request", "airoxr_msgs/msg/ConfirmRequest", requests.put)
-    print(f"airoxr-confirm: ready on {args.connect}; may sign {', '.join(allowed)}", flush=True)
+    only = f" for {len(targets)} target(s) only" if targets else ""
+    print(f"airoxr-confirm: ready on {args.connect}; may sign {', '.join(allowed)}{only}",
+          flush=True)
     handled = 0
     try:
         while args.count == 0 or handled < args.count:
@@ -114,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             answer = args.answer if args.answer else ask(req, args.prompt_timeout)
             approved, reason, signed = decide(req, answer, allowed, seed, args.key_id, args.ttl,
-                                              time.time_ns())
+                                              time.time_ns(), targets)
             bus.publish("/confirm/reply", "airoxr_msgs/msg/ConfirmReply",
                         reply_msg(bus, req, approved, reason, signed))
             print(f"airoxr-confirm: {req.id} {req.action} {req.target}: {reason}", flush=True)

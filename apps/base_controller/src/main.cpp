@@ -3,6 +3,7 @@
 // simulator's devices (hal_sim), for Linux and for Zephyr.
 //
 // Linux:  base_controller [--fault-injection] [locator]
+//         base_controller --version   (prints "base_controller <version>")
 //         router: the argument, AIROXR_ZENOH_LOCATOR, or the Kconfig default
 //         operator key: AIROXR_OPERATOR_KEY, or the Kconfig default
 //         action log on disk: AIROXR_ACTION_LOG (a path; none if unset),
@@ -13,6 +14,14 @@
 //
 // Every action-log entry is also printed, as "log: <decision> <action>
 // <target> <reason>", so a test or a person can see each refusal.
+//
+// Updates: this image's version is CONFIG_AIROXR_UPDATE_VERSION. A new image
+// on its test start (image_confirm.hpp: under MCUboot, or started by
+// apps/update_agent) confirms itself only after a self-test: the router was
+// reached, every device is ready, the node is announced and the control loop
+// (which publishes /base/state) is running. Otherwise it stops unconfirmed and
+// is reverted. CONFIG_AIROXR_UPDATE_SELFTEST_FAIL makes the self-test fail (a
+// deliberately bad image for the checks).
 #include <array>
 #include <atomic>
 #include <csignal>
@@ -26,9 +35,17 @@
 #include "airoxr/watchdog.hpp"
 #include "airoxr/zenoh_transport.hpp"
 #include "controller.hpp"
+#include "image_confirm.hpp"
 
 #ifdef __ZEPHYR__
 #include "time_sync.hpp"
+#ifdef CONFIG_AIROXR_BASE_UPDATES
+#include <zephyr/kernel.h>
+#include <zephyr/sys/reboot.h>
+
+#include "mcuboot_slot.hpp"
+#include "updater.hpp"
+#endif
 #else
 #include "airoxr/action_log_file.hpp"
 #endif
@@ -139,6 +156,44 @@ void on_trip(const char* task, void* /*ctx*/) noexcept {
     }
 }
 
+#ifdef CONFIG_AIROXR_BASE_UPDATES
+[[noreturn]] void restart(const char* why) {
+    std::printf("base_controller: restarting (%s)\n", why);
+    // Let the console and the last /update/status go out. (The checks
+    // power-cycle the emulated board in this window: tests/integration/lib.sh.)
+    k_sleep(K_SECONDS(2));
+    sys_reboot(SYS_REBOOT_COLD);
+}
+
+/// Reach the router, trying for about a minute. After a restart the router
+/// may still hold the link's previous session (see apps/update_node).
+bool open_transport(airoxr::ZenohTransport& transport, const char* locator) {
+    for (int attempt = 1; attempt <= 12; ++attempt) {
+        if (transport.open(locator)) {
+            if (attempt > 1) {
+                std::printf("base_controller: router reached on attempt %d\n", attempt);
+            }
+            return true;
+        }
+        k_sleep(K_SECONDS(5));
+    }
+    return false;
+}
+
+airoxr::apps::McubootSlot g_slot;
+#endif
+
+/// A start that cannot finish. An image on its test start is not confirmed:
+/// under MCUboot it restarts, so MCUboot puts the previous image back.
+int start_failed() {
+#ifdef CONFIG_AIROXR_BASE_UPDATES
+    if (airoxr::apps::image_is_test()) {
+        restart("not confirming this image; MCUboot reverts it");
+    }
+#endif
+    return 1;
+}
+
 // Static: zenoh-pico's session and these tables are too big for a Zephyr stack.
 airoxr::ZenohTransport g_transport;
 PrintingLog g_log;
@@ -162,6 +217,10 @@ int main(int argc, char** argv) {
         key_hex = env;
     }
     for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--version") == 0) {
+            std::printf("base_controller %s\n", CONFIG_AIROXR_UPDATE_VERSION);
+            return 0;
+        }
         if (std::strcmp(argv[i], "--fault-injection") == 0) {
             fault_injection = true;
         } else {
@@ -184,6 +243,10 @@ int main(int argc, char** argv) {
 #endif
 #endif
 
+#ifdef CONFIG_AIROXR_BASE_UPDATES
+    std::printf("base_controller: version %s, %s\n", CONFIG_AIROXR_UPDATE_VERSION,
+                airoxr::apps::image_is_test() ? "not confirmed (test boot)" : "confirmed");
+#endif
     std::size_t key_count = 0;
     if (parse_key(key_hex, g_keys.at(0))) {
         key_count = 1;
@@ -195,9 +258,14 @@ int main(int argc, char** argv) {
     airoxr::Broker broker(kNode, &verifier, g_log, &airoxr::pal::wall_ns);
     airoxr::TaskWatchdog watchdog(kNode, &g_log, &on_trip, nullptr);
 
-    if (!g_transport.open(locator)) {
+#ifdef CONFIG_AIROXR_BASE_UPDATES
+    const bool connected = open_transport(g_transport, locator);
+#else
+    const bool connected = g_transport.open(locator).has_value();
+#endif
+    if (!connected) {
         std::printf("base_controller: cannot connect to %s\n", locator);
-        return 1;
+        return start_failed();
     }
 #ifdef CONFIG_AIROXR_APP_BUS_TIME
     airoxr::apps::sync_wall_clock_from_bus(g_transport, 30);
@@ -220,7 +288,7 @@ int main(int argc, char** argv) {
          devices.add("imu", imu);
     if (!ok) {
         std::printf("base_controller: cannot open the simulator's devices\n");
-        return 1;
+        return start_failed();
     }
     // The simulator's sensors become ready once its samples arrive. Wait a
     // while; after that, start() refuses and logs which one is missing.
@@ -235,20 +303,85 @@ int main(int argc, char** argv) {
     static airoxr::pal::PeriodicTask loop;
     if (!node.announce() || !watchdog.start(10'000'000)) {
         std::printf("base_controller: cannot start\n");
-        return 1;
+        return start_failed();
     }
+    const bool testing = airoxr::apps::image_is_test();
+#ifdef CONFIG_AIROXR_BASE_UPDATES
+    // Before the control loop starts, so the topics are set up from one thread.
+    airoxr::update::Config update_config;
+    update_config.version = CONFIG_AIROXR_UPDATE_VERSION;
+    update_config.confirmed = !testing;
+    static airoxr::update::Updater updater(node, g_slot, g_log, update_config);
+    const bool updates_ready = g_slot.init() && updater.start();
+#endif
     const auto started = controller.start(&loop);
     if (!started) {
         std::printf("base_controller: refused to start (see the log line above)\n");
+        return start_failed();
+    }
+    // The self-test passed this far: the router, the devices, the node and the loop.
+    const char* failed = nullptr;
+#ifdef CONFIG_AIROXR_BASE_UPDATES
+    if (!updates_ready) {
+        failed = "no update slot or topics";
+    }
+#endif
+#ifdef CONFIG_AIROXR_UPDATE_SELFTEST_FAIL
+    failed = "CONFIG_AIROXR_UPDATE_SELFTEST_FAIL";
+#endif
+    if (failed == nullptr && testing && !airoxr::apps::image_confirm()) {
+        failed = "cannot confirm this image";
+    }
+    if (failed != nullptr) {
+        std::printf("base_controller: self-test failed: %s%s\n", failed,
+                    testing ? "; not confirming this image, so it is reverted" : "");
+        std::fflush(stdout);
+        controller.halt();
+        loop.stop();
+        watchdog.stop();
+#ifdef CONFIG_AIROXR_BASE_UPDATES
+        if (testing) {
+            restart("not confirming this image; MCUboot reverts it");
+        }
+#endif
+        g_transport.close();
         return 1;
     }
-    std::printf("base_controller: ready on %s, robot %s%s\n", locator, kRobot,
-                fault_injection ? ", fault injection on" : "");
+    if (testing) {
+        std::printf("base_controller: self-test passed, image confirmed\n");
+    }
+#ifdef CONFIG_AIROXR_BASE_UPDATES
+    updater.set_confirmed(true);
+    updater.poll(true);  // the first /update/status
+#endif
+    std::printf("base_controller: ready on %s, robot %s, version %s%s\n", locator, kRobot,
+                CONFIG_AIROXR_UPDATE_VERSION, fault_injection ? ", fault injection on" : "");
     std::fflush(stdout);
 
+#ifdef CONFIG_AIROXR_BASE_UPDATES
+    // Update work (flash writes) runs below Core's tasks, never delaying the
+    // control loop, and one above zenoh-pico's threads, whose serial read
+    // busy-polls at the lowest priority (decision 7) and would starve it there.
+    k_thread_priority_set(k_current_get(), K_LOWEST_APPLICATION_THREAD_PRIO - 1);
+    std::int64_t next_status = 0;
+    while (!g_stop) {
+        const std::int64_t now = airoxr::pal::monotonic_ns();
+        const bool force = now >= next_status;
+        if (force) {
+            next_status = now + 1'000'000'000;
+        }
+        updater.poll(force);
+        if (updater.reboot_requested()) {
+            controller.halt();
+            restart("new image written and verified; MCUboot tests it next");
+        }
+        k_sleep(K_MSEC(5));
+    }
+#else
     while (!g_stop) {
         airoxr::pal::sleep_ns(100'000'000);
     }
+#endif
     controller.halt();
     loop.stop();
     watchdog.stop();

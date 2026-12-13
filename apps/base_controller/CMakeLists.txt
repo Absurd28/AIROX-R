@@ -15,8 +15,12 @@ list(APPEND EXTRA_ZEPHYR_MODULES "${AIROXR_ZENOH_PICO_MODULE}")
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(base_controller LANGUAGES C CXX)
 
-target_sources(app PRIVATE src/main.cpp src/controller.cpp ../common/time_sync.cpp ../common/arming.cpp)
+target_sources(app PRIVATE src/main.cpp src/controller.cpp ../common/time_sync.cpp ../common/arming.cpp
+                           ../common/image_confirm.cpp)
 target_include_directories(app PRIVATE ../common)
+if(CONFIG_AIROXR_BASE_UPDATES)
+    target_sources(app PRIVATE ../common/updater.cpp)
+endif()
 if(CONFIG_WIFI)
     target_sources(app PRIVATE ../common/wifi_up.cpp)
 endif()

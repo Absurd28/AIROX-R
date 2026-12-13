@@ -265,7 +265,7 @@ config AIROXR_APP_BUS_TIME
 
 endmenu
 
-menu "Update node (apps/update_node)"
+menu "Firmware updates (apps/update_node, apps/update_agent, base_controller)"
 
 config AIROXR_UPDATE_VERSION
 	string "This image's version, reported on /update/status"
@@ -278,13 +278,27 @@ config AIROXR_UPDATE_OPERATOR_KEY
 	  The key whose signed confirmations may install an image. Empty: no
 	  key is trusted and nothing can ever be installed.
 
+config AIROXR_BASE_UPDATES
+	bool "base_controller takes firmware updates over the bus (Zephyr, MCUboot)"
+	default n
+	help
+	  base_controller serves /update/begin, /update/chunk and
+	  /update/status itself (apps/common/updater.hpp, MCUboot's
+	  secondary slot), and a new image confirms itself only after its
+	  self-test. Build it with sysbuild and the app's updates.conf and
+	  sysbuild-updates.conf (tests/integration/lib.sh,
+	  airoxr_s3_build_rover). The signing key and the operator key are
+	  given at build time. On Linux, apps/update_agent does this.
+
 config AIROXR_UPDATE_SELFTEST_FAIL
 	bool "Make the self-test fail (integration checks only)"
 	default n
 	help
-	  Builds a deliberately bad image: it never confirms itself with
-	  MCUboot and restarts, so MCUboot puts the previous image back.
-	  tests/integration/ota_rollback.sh uses it. Never ship it.
+	  Builds a deliberately bad image: it never confirms itself. Under
+	  MCUboot it restarts, so MCUboot puts the previous image back; on
+	  Linux, base_controller exits and apps/update_agent switches back.
+	  tests/integration/ota_rollback.sh and fleet_rollout.sh use it.
+	  Never ship it.
 
 endmenu
 

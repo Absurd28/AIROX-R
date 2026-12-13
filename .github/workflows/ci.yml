@@ -282,13 +282,20 @@ jobs:
           python -m pip install -r requirements-dev.txt -r requirements-sim.txt
           scripts/get-zenohd.sh --serial
           cmake --preset edge-host -DPython3_EXECUTABLE="$(command -v python)"
-          cmake --build --preset edge-host --target pong_linux base_controller teleop_cli update_cli
+          cmake --build --preset edge-host --target pong_linux base_controller teleop_cli update_cli update_agent
       - name: Two-tier ping/pong, S3 over its UART
         run: tests/integration/two_tier.sh --esp32s3 build/edge-host
       - name: Simulated drive (base_controller on the S3)
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh --esp32s3 build/edge-host
       - name: Install over the bus, with MCUboot rollback (update_node on the S3)
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/ota_rollback.sh build/edge-host
+      - name: The S3 rover takes its own firmware updates (base_controller under MCUboot)
+        run: AIROXR_PYTHON="$(command -v python)" tests/integration/s3_rover_update.sh --keep ~/rover-images build/edge-host
+      - name: Fleet rollouts (Linux rover and S3 rover; TUF releases; halts on failed health)
+        run: |
+          python -m pip install -r requirements-fleet.txt
+          AIROXR_PYTHON="$(command -v python)" AIROXR_ROVER_IMAGES=~/rover-images \
+            tests/integration/fleet_rollout.sh build/edge-host
       - name: Wi-Fi build for a real ESP32-S3 DevKitC (compile only, not run)
         run: |
           cd ~/.cache/airoxr-zephyr
@@ -397,8 +404,14 @@ jobs:
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/sim_drive.sh --zephyr build/edge-host
       - name: The navigator drives to named places (Linux)
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/nav_drive.sh build/edge-host
+      - name: The Linux rover's update agent (A/B slots, self-test, revert)
+        run: AIROXR_PYTHON="$(command -v python)" tests/integration/agent_update.sh build/edge-host
       - name: AIRA-R's unit tests (no model) and the operator's confirmer
         run: python -m pytest -q assistant/tests
+      - name: The fleet server's unit tests (TUF releases, staged rollouts, fake robots)
+        run: |
+          python -m pip install -r requirements-fleet.txt
+          python -m pytest -q fleet/tests
       - name: AIRA-R drives the rover by text (scripted model; the whole chain)
         run: AIROXR_PYTHON="$(command -v python)" tests/integration/assistant_drive.sh build/edge-host
       - name: Nano Lite's node on the bus (nano-coop build, no threads)

@@ -45,3 +45,9 @@ not shipped in the airoxr-edge package):
 - eSpeak NG (through espeakng-loader) and phonemizer: GPL-3.0. Kokoro uses them
   for phonemes. They are loaded only by assistant/airar/tts_worker.py, which
   runs as a separate program; AIRA-R never imports them (a test checks this).
+
+Used by the fleet server (fleet/) but not included in this repository
+(requirements-fleet.txt; not shipped in the airoxr-edge package):
+
+- python-tuf 7.0.1: Apache-2.0 or MIT. securesystemslib 1.6.0: MIT.
+- cryptography 51.0.1: Apache-2.0 or BSD-3-Clause. urllib3 2.8.0: MIT.

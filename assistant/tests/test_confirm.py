@@ -55,6 +55,19 @@ def test_refusals():
                           NOW) == (False, "not-allowed", None)
 
 
+def test_rollout_policy_signs_only_the_listed_targets():
+    sha = "ab" * 32
+    ok, reason, signed = confirm.decide(req("update/install", sha), "yes", ("update/install",),
+                                        SEED, 1, 60, NOW, (sha,))
+    assert ok and reason == "approved" and signed is not None
+    # Another image: refused even after a yes.
+    assert confirm.decide(req("update/install", "cd" * 32), "yes", ("update/install",), SEED, 1,
+                          60, NOW, (sha,)) == (False, "not-allowed", None)
+    # A listed target does not widen the actions.
+    assert confirm.decide(req("base/arm", sha), "yes", ("update/install",), SEED, 1, 60, NOW,
+                          (sha,)) == (False, "not-allowed", None)
+
+
 def test_wrong_key_does_not_verify():
     _, _, signed = confirm.decide(req(), "yes", ("base/arm",), OTHER, 1, 60, NOW)
     with pytest.raises(BadSignatureError):

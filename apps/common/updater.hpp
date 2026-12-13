@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Updater: receives a firmware image over the bus into the update slot, checks
-// it, and asks the bootloader to test it. Portable: the Zephyr app
-// (apps/update_node) gives it MCUboot's secondary slot; the host unit tests a
-// fake one.
+// it, and asks the bootloader to test it. Portable: the Zephyr apps
+// (apps/update_node, the ESP32-S3 rover's base_controller) give it MCUboot's
+// secondary slot; apps/update_agent on Linux gives it a file slot, and plays
+// the bootloader itself; the host unit tests a fake one.
 //
 //   /update/begin   airoxr_msgs/UpdateBegin   in   start; the hazardous action
 //                                                  update/install, target = the
@@ -98,6 +99,24 @@ class Updater {
 
     /// The running image was confirmed with the bootloader (call from poll()'s thread).
     void set_confirmed(bool confirmed) noexcept {
+        config_.confirmed = confirmed;
+        changed_ = true;
+    }
+
+    /// Start over as a freshly booted node would (apps/update_agent, after a
+    /// test start, has no restart to do it): idle, nothing received, and the
+    /// running image's version (which must outlive this object) and state.
+    void reset(const char* version, bool confirmed) noexcept {
+        {
+            const pal::LockGuard lock(mutex_);
+            pending_begin_.reset();
+            pending_chunk_.reset();
+        }
+        state_ = State::kIdle;
+        size_ = 0;
+        received_ = 0;
+        detail_ = "";
+        config_.version = version;
         config_.confirmed = confirmed;
         changed_ = true;
     }
