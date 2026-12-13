@@ -39,7 +39,8 @@ set -euo pipefail
 airoxr_use_esp32s3
 BUILD="${1:-$AIROXR_REPO/build/edge-host}"
 PY="${AIROXR_PYTHON:-python3}"
-ZENOHD="${AIROXR_ZENOHD:-$HOME/.cache/airoxr-zenohd/zenohd}"
+# The serial build is a full zenohd too, and the only one the S3 job has.
+ZENOHD="${AIROXR_ZENOHD:-$AIROXR_ZENOHD_SERIAL}"
 CLI="$BUILD/apps/update_cli/update_cli"
 TELEOP="$BUILD/apps/teleop_cli/teleop_cli"
 AGENT="$BUILD/apps/update_agent/update_agent"
